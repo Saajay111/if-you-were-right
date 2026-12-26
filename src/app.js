@@ -59,6 +59,8 @@ function result(p) {
     <ul>${r.parts.map(x => { const q = w.parts.find(y => y.id === x.id); return `<li><b>${q.ask}</b> ${name(q, x.truth)}. <em>${x.right ? (x.settled ? 'You had this, and proved it.' : 'You had this, but hadn’t proved it.') : `You said: ${name(q, x.theory)}.`}</em></li>`; }).join('')}</ul></section>`;
 }
 const draw = () => { const f = document.activeElement?.id; S.at ? world() : home(); if (f) document.getElementById(f)?.focus(); save(); };
+// Results appear in the stage, so bring it into view if the player has scrolled past it.
+const showStage = () => { document.activeElement?.blur(); if (app.querySelector('.stage').getBoundingClientRect().top < 0) app.querySelector('.stage').scrollIntoView({ block: 'start' }); };
 const planet = code => { S.code = code; S.play = {}; S.at = null; draw(); };
 
 app.addEventListener('click', e => {
@@ -68,7 +70,7 @@ app.addEventListener('click', e => {
   else if (b.id === 'home') { S.at = null; draw(); }
   else if (b.id === 'hint') { p.tip = hint(p.game) || 'Your tests have settled every part. Does your theory match them?'; draw(); }
   else if (b.id === 'lock') { p.mission = getMission(p.game); p.view = null; draw(); scrollTo(0, 0); }
-  else if (b.dataset.view) { p.view = p.view === +b.dataset.view ? null : +b.dataset.view; draw(); }
+  else if (b.dataset.view) { p.view = p.view === +b.dataset.view ? null : +b.dataset.view; draw(); showStage(); }
   else if (b.dataset.word) { p.draft.words.push(b.dataset.word); draw(); }
   else if ('undo' in b.dataset) { p.draft.words.pop(); draw(); }
 });
@@ -89,6 +91,6 @@ app.addEventListener('submit', e => {
   if (e.target.id === 'codeform') return planet(document.getElementById('code').value.trim().toUpperCase() || newCode());
   const input = ui[S.at].prepare(p.draft, p.mission);
   if (p.mission) { p.shot = { theory: { ...p.theory }, action: JSON.parse(JSON.stringify(input)), confidence: p.confidence }; takeShot(p.game, { ...p.shot, mission: p.mission }); p.view = null; draw(); scrollTo(0, 0); }
-  else { const { words, ...clean } = input; runTest(p.game, clean); p.view = p.game.tests.length - 1; p.tip = ''; draw(); }
+  else { const { words, ...clean } = input; runTest(p.game, clean); p.view = p.game.tests.length - 1; p.tip = ''; draw(); showStage(); }
 });
 draw();
