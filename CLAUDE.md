@@ -2,7 +2,7 @@
 
 A browser game for the ConstructEd 2026 hackathon. Each planet has hidden rules in several fields (physics, biology, language). The player runs experiments, writes a theory, then gets one shot to prove it. The game then says whether they **knew** or **got lucky**.
 
-**Deadline: Mon Dec 28, 2026, 11:45 pm Central.** Read `docs/PLAN.md` for what to do next, in order.
+**Deadline: Mon Dec 28, 2026, 11:45 pm Central.** Read `docs/DESIGN.md` for what we're building and `docs/PLAN.md` for the order.
 
 ## Commands
 - `npm start`: play at http://localhost:8000 (needs Python 3; opening index.html directly won't work)
@@ -24,7 +24,8 @@ There is no build step and nothing to install. Keep it that way unless the team 
 4. **Same planet code, same planet.** Use `rng()` in engine and world code, never `Math.random()`.
 5. "Knew" means the action would work under at least 95% of the laws still possible. Don't loosen this to make players feel good.
 6. Evaluation numbers come from simulated players. Always say so. Never write results from real students unless we collected them.
-7. The game describes what a player did, never how smart they are.
+7. The Rival's theory must fit every test the player ran. Never script it.
+8. The game describes what a player did, never how smart they are.
 
 ## Writing style in the game
 Short, plain sentences a 13-year-old can follow. No jargon.
