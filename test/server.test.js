@@ -12,7 +12,7 @@ const pretend = {
   design: (u, system) => { const kind = Object.keys(designs).find(k => system.includes({ system: 'is a SYSTEM', network: 'is a NETWORK', game: 'is a GAME', choice: 'is a CHOICE', steps: 'shows a METHOD' }[k])), { engine, ...d } = structuredClone(designs[kind]); if (/hopeless/.test(u.question) || (/clumsy/.test(u.question) && !u.problems)) d.entities[0].rule = 'sharks*2'; return d; },
   guide: () => ({ welcome: 'Welcome.', tour: [{ part: 'stage', says: 'The lake.' }], first_move: { parameter: 'boats', value: 9999, why: 'Try it' }, question: 'What happens?' }),
   idea: u => (/pizza/.test(u.idea) ? { understood: false, target: u.rules[0].id, formula: '0', says: '' } : /broken/.test(u.idea) ? { understood: true, target: 'fish', formula: 'process.exit()', says: 'x' } : { understood: true, target: 'fish', formula: '0.4*fish*(1-fish/500)', says: 'boats do not matter' }),
-  explain: () => ({ story: 'More fish survive in yours.', question: 'Which is real?' }), reply: u => ({ steps: [{ part: u.pointing_at ? 'entity:fish' : 'stage', says: u.pointing_at ?? 'Look here.' }, { part: 'slider:boats', says: 'Try more boats.' }], set: [{ parameter: 'boats', value: 9999 }] }),
+  explain: () => ({ story: 'More fish survive in yours.', question: 'Which is real?' }), reply: u => (/silent/.test(u.student) || (/shy/.test(u.student) && !u.note) ? { steps: [], set: [] } : { steps: [{ part: u.pointing_at ? 'entity:fish' : 'stage', says: u.pointing_at ?? 'Look here.' }, { part: 'slider:boats', says: 'Try more boats.' }], set: [{ parameter: 'boats', value: 9999 }] }),
 };
 globalThis.fetch = async (url, o) => {
   if (!String(url).includes('groq.com')) return realFetch(url, o); if (down) return new Response('busy', { status: 429, headers: { 'retry-after': '90' } });
@@ -65,3 +65,9 @@ test('when Groq is busy the student is told, and can try again', async () => {
   assert.equal((await post(`${r.at}/launch`, {})).status, 200); while (r.s.busy) await new Promise(x => setTimeout(x, 15)); assert.equal(r.s.phase, 'ready');
 });
 test('odd addresses and bodies are refused', async () => { for (const p of ['/../.env', '/core/../.env', '/%2e%2e/.env', '/core/%2e%2e/.env', '/server/groq.js', '/data/']) assert.equal((await fetch(base + p)).status, 404, p); assert.equal((await fetch(`${base}/%E0%A4%A`)).status, 400); assert.equal((await post('/api/session', '{bad')).status, 400); assert.equal((await post('/api/session', 'null')).status, 400); assert.equal((await post('/api/session', { question: 5 })).status, 400); assert.equal((await post('/api/session', { question: 'x', mode: 'y' })).status, 400); assert.equal((await post('/api/session', 'x'.repeat(10001))).status, 413); assert.equal((await fetch(`${base}/api/session/nope`)).status, 404); assert.equal((await fetch(`${base}/core/universe.js`)).status, 200); });
+
+test('an empty answer is asked for again, and the student never gets silence', async () => {
+  const { at, view } = await begin('Why do fish run out this week?'); assert.match(view.universe.guide.first_move.why, /Boats/);
+  assert.equal((await post(`${at}/ask`, { text: 'a shy question' })).body.steps[0].says, 'Look here.');
+  const { status, body } = await post(`${at}/ask`, { text: 'a silent question', about: 'entity:fish' }); assert.equal(status, 200); assert.equal(body.steps[0].part, 'entity:fish'); assert.match(body.reply, /another way/);
+});

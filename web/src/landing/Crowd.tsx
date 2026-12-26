@@ -18,17 +18,17 @@ const DATA: Reach[] = [
 ];
 
 const CSS = `
-.rch{--ac:255,30,138;--panel:#fff;position:relative;width:100%;height:560px;overflow:hidden}
+.rch{--ac:217,133,59;--panel:var(--card);position:relative;flex:1;min-height:0;width:100%;overflow:hidden}
 .rch .fx{position:absolute;z-index:3;left:0;top:0;width:100%;height:100%;pointer-events:none}
-.rch .beacon{position:absolute;z-index:5;left:50%;top:34px;width:92px;height:92px;margin-left:-46px}
+.rch .beacon{position:absolute;z-index:5;left:50%;top:14px;width:84px;height:84px;margin-left:-42px}
 .rch .btile{width:100%;height:100%}
-.rch .compose{position:absolute;z-index:5;left:50%;top:132px;pointer-events:none}
+.rch .compose{position:absolute;z-index:5;left:50%;top:104px;pointer-events:none}
 .rch .cen{position:absolute;left:0;top:0;transform:translateX(-50%);width:max-content}
-.rch .cbox{display:flex;align-items:center;gap:8px;height:30px;padding:0 13px 0 5px;border-radius:999px;background:rgba(255,255,255,.92);border:1px solid rgba(55,53,47,.08);box-shadow:0 14px 30px -14px rgba(12,14,50,.4);font-size:13px;white-space:nowrap;transform:scale(0);transform-origin:50% 0}
-.rch .cbox .lab{height:20px;padding:0 8px;border-radius:999px;background:#eef0ff;color:var(--blue);font:500 11px/20px "Spline Sans Mono",ui-monospace,monospace}
+.rch .cbox{display:flex;align-items:center;gap:8px;height:30px;padding:0 13px 0 5px;border-radius:999px;background:rgba(255,255,255,.92);border:1px solid rgba(55,53,47,.08);box-shadow:0 14px 30px -14px rgba(40,28,10,.4);font-size:13px;white-space:nowrap;transform:scale(0);transform-origin:50% 0}
+.rch .cbox .lab{height:20px;padding:0 8px;border-radius:999px;background:#dfe3dc;color:var(--blue);font:500 11px/20px "Spline Sans Mono",ui-monospace,monospace}
 .rch .caret{width:1.5px;height:14px;margin-left:-6px;background:rgb(var(--ac));animation:rch-blink 1s steps(1) infinite}
 @keyframes rch-blink{50%{opacity:0}}
-.rch .crowd{position:absolute;z-index:2;left:0;right:0;top:200px;height:360px;pointer-events:none}
+.rch .crowd{position:absolute;z-index:2;left:0;right:0;top:0;bottom:0;pointer-events:none}
 .rch .pw{position:absolute;left:0}
 .rch .pe{width:100%;height:100%;will-change:transform;transform-origin:50% 88%}
 .rch .hp{position:relative;width:100%;height:100%}
@@ -38,12 +38,12 @@ const CSS = `
 .rch .pw.done .ok{transform:scale(1)}
 .rch .tip{position:absolute;z-index:4;left:0;top:0;pointer-events:none;will-change:transform}
 .rch .tip .cen{top:auto;bottom:0}
-.rch .tbox{position:relative;display:flex;align-items:center;gap:8px;height:36px;padding:0 13px 0 7px;border-radius:12px;background:var(--panel);border:1px solid rgba(55,53,47,.08);box-shadow:0 18px 40px -16px rgba(12,14,50,.42),0 2px 6px -2px rgba(12,14,50,.12);font-size:13px;font-weight:600;white-space:nowrap;transform:scale(0);transform-origin:50% 100%}
+.rch .tbox{position:relative;display:flex;align-items:center;gap:8px;height:36px;padding:0 13px 0 7px;border-radius:12px;background:var(--panel);border:1px solid rgba(55,53,47,.08);box-shadow:0 18px 40px -16px rgba(40,28,10,.42),0 2px 6px -2px rgba(40,28,10,.12);font-size:13px;font-weight:600;white-space:nowrap;transform:scale(0);transform-origin:50% 100%}
 .rch .tbox::after{content:"";position:absolute;left:50%;bottom:-5px;width:9px;height:9px;margin-left:-5px;background:var(--panel);border-right:1px solid rgba(55,53,47,.08);border-bottom:1px solid rgba(55,53,47,.08);transform:rotate(45deg)}
 .rch .tbox.reply{font-weight:500}
 .rch .tg{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:6px;font-size:12px;font-weight:500}
-.rch .tg.caution{color:#a30012;background:#ffe9ea}
-.rch .tg.route{color:#1230d8;background:#e8ecff}
+.rch .tg.caution{color:#8a2413;background:#f1d6c4}
+.rch .tg.route{color:#28485c;background:#d5dcd8}
 .rch .tg.plain{color:rgb(75,74,71);background:rgb(239,239,237)}
 @media (prefers-reduced-motion:reduce){.rch *{animation:none!important;transition:none!important}}
 `;
@@ -61,21 +61,21 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
     const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 
     const fx = $(".fx") as HTMLCanvasElement, g = fx.getContext("2d")!, dpr = Math.min(devicePixelRatio || 1, 2);
-    let W = root.clientWidth, H = root.clientHeight;
-    const size = () => { W = root.clientWidth; H = root.clientHeight; fx.width = W * dpr; fx.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); };
+    let W = root.clientWidth, H = root.clientHeight, BH = H;
+    const size = () => { W = root.clientWidth; H = BH = root.clientHeight; fx.width = W * dpr; fx.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); };
     size();
     const ro = new ResizeObserver(size); ro.observe(root);
 
     /* the accent comes from the theme, so the beams match the background */
-    const AC = getComputedStyle(root).getPropertyValue("--ac").trim() || "255,30,138", COL = `rgb(${AC})`, al = (o: number) => `rgba(${AC},${o})`;
-    const BY = 80, TOP = 200, BH = 360;
+    const AC = getComputedStyle(root).getPropertyValue("--ac").trim() || "217,133,59", COL = `rgb(${AC})`, al = (o: number) => `rgba(${AC},${o})`;
+    const BY = 56, TOP = 0, K = Math.min(1.3, Math.max(0.72, H / 560));
 
     /* the crowd: people without a question yet stay faded; farther away = lighter */
     const crowd = $(".crowd"), P: any[] = [];
     crowd.innerHTML = "";
-    const fade = (p: any) => `blur(${Math.max(0, (74 - p.t) * 0.045).toFixed(2)}px) contrast(${(0.36 + 0.3 * p.depth).toFixed(2)}) brightness(${(1 / (0.68 + 0.15 * p.depth)).toFixed(2)})`;
+    const fade = (p: any) => `blur(${Math.max(0, 0.9 - p.depth * 1.6).toFixed(2)}px) contrast(${(0.5 + 0.45 * p.depth).toFixed(2)}) brightness(${(1 / (0.75 + 0.22 * p.depth)).toFixed(2)})`;
     function place(p: any, anywhere: boolean) {
-      p.t = 31 + rnd() * 54; p.depth = (p.t - 31) / 54; p.w = 146 + (p.t - 31.8) * 2.62; p.h = p.w * 1.35;
+      p.t = 42 + rnd() * 38; p.depth = (p.t - 42) / 38; p.w = (122 + p.depth * 112) * K; p.h = p.w * 1.35;
       p.dir = rnd() < 0.5 ? 1 : -1; p.speed = 108 / (12 + rnd() * 26); p.x = anywhere ? -4 + rnd() * 108 : p.dir > 0 ? -10 : 110;
       p.v = 1; p.state = "walk"; p.reached = false; p.ph = rnd() * 6.283; p.f = 1.5 + p.speed * 0.22; p.bob = 0; p.px = (p.x / 100) * W;
       p.el.className = "pw"; p.el.style.cssText = `top:${p.t.toFixed(2)}%;width:${p.w.toFixed(1)}px;height:${p.h.toFixed(1)}px;z-index:${p.t | 0}`;
@@ -113,7 +113,7 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
     function pick() {
       const act = S.filter((s) => s.p).map((s) => s.p.px), cx = W / 2;
       const ok = (p: any) => {
-        if (p.state !== "walk" || p.reached || p.t < 47) return false;
+        if (p.state !== "walk" || p.reached || p.depth < 0.3) return false;
         const f = p.px + ((p.dir * p.speed) / 100) * W * 2.4;
         return p.px > W * 0.13 && p.px < W * 0.87 && f > W * 0.1 && f < W * 0.9 && Math.abs(p.px - cx) > 120 && act.every((a) => Math.abs(a - p.px) > 400);
       };
@@ -127,8 +127,8 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
       p.state = "locked"; p.el.style.zIndex = 200; p.img.style.filter = "none"; p.img.style.transform = `scaleX(${p.dir}) scale(1.07)`;
     }
     const planet = (x: number, y: number, rot: number, sc: number) => {
-      g.save(); g.translate(x, y); g.rotate(rot * 0.4 - 0.35); g.scale(sc, sc); g.globalAlpha = 1; g.setLineDash([]); g.shadowColor = al(0.55); g.shadowBlur = 16; g.fillStyle = "#e10600"; g.beginPath(); g.arc(0, 0, 11, 0, 6.2832); g.fill(); g.shadowBlur = 0;
-      g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.arc(-4, -4, 2.6, 0, 6.2832); g.fill(); g.strokeStyle = "#1b3bff"; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 19, 5.5, 0, -0.25, Math.PI + 0.25); g.stroke(); g.restore();
+      g.save(); g.translate(x, y); g.rotate(rot * 0.4 - 0.35); g.scale(sc, sc); g.globalAlpha = 1; g.setLineDash([]); g.shadowColor = al(0.55); g.shadowBlur = 16; g.fillStyle = "#a8321a"; g.beginPath(); g.arc(0, 0, 11, 0, 6.2832); g.fill(); g.shadowBlur = 0;
+      g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.arc(-4, -4, 2.6, 0, 6.2832); g.fill(); g.strokeStyle = "#28485c"; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 19, 5.5, 0, -0.25, Math.PI + 0.25); g.stroke(); g.restore();
     };
 
     function drawReach(s: any, a: number, now: number, hx: number, hy: number) {

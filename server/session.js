@@ -70,7 +70,7 @@ async function construct(s) {
   let draft = await agents.design({ question: s.question, engine, attempt: s.attempt }), ready = null;
   for (let go = 0; !ready; go++) {
     emit(s, { type: 'draft', title: draft.design.title, metaphor: draft.design.metaphor, entities: (draft.design.entities ?? []).map(e => e.name), parameters: (draft.design.parameters ?? []).map(p => p.name), by: draft.by });
-    try { ready = await examine(draft.design, { lenient: go > 0 }); } catch (e) {
+    try { ready = await examine(draft.design, { lenient: go > 0, last: go === MAX_REPAIRS }); } catch (e) {
       if (!(e instanceof BadUniverse)) throw e;
       emit(s, { type: 'problems', problems: e.problems, repair: go + 1 });
       if (go === MAX_REPAIRS) { emit(s, { type: 'gave-up' }); s.trouble = { message: 'I couldn’t build a universe that works for this one. Here is a plain answer instead.', retryIn: 0 }; move(s, 'answered'); return; }

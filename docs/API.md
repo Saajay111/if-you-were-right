@@ -32,7 +32,8 @@ const u = build(universe.design), run = u.run({ values: { boats: 20 } });
 Every engine has `engine, title, metaphor, assumptions, parameters, entities, meters, time, goals, discoveries, guide, design`.
 
 - **parameters** (sliders): `{ id, name, unit, min, max, start, step }`
-- **entities** (things on screen): `{ id, name, look }`, plus what the engine adds. Looks: liquid, crowd, tower, orb, plant, animal, person, building, coin, machine, fire, cloud, ship, cell, block, light
+- **entities** (things on screen): `{ id, name, look }`, plus what the engine adds. `look` is a picture in `core/things.json`, served at `/things/<look>.svg`. The designer writes any everyday words ("cargo ship") and `dress` in `core/things.js` finds the picture. `kind` says what sort of thing it is, and `alive` ones are expected to survive
+- **setting**: where it takes place, one of `SETTINGS` in `core/settings.js`. **icon**: a picture for the whole universe. Sliders, options and concerns have a `look` too when one fits
 - **meters** (results): `{ id, name, unit, good }` with good = high, low, steady or none
 - **discoveries**: `{ kind, parameter, watch, at?, text }`. Hide the text until the student gets there, since these are the spoilers
 - **goals**: `{ id, text, tests }`

@@ -7,12 +7,13 @@ export const words = (s, max = 60) => { const t = String(s ?? '').replace(/\s+/g
 /** A number the way a person would write it. */
 export function nice(x) {
   if (!Number.isFinite(x)) return 'no limit';
-  const a = Math.abs(x); if (a < 1e-6) return '0'; if (a >= 1e12) return `${+(x / 1e12).toPrecision(3)} trillion`; if (a >= 1e9) return `${+(x / 1e9).toPrecision(3)} billion`; if (a >= 1e6) return `${+(x / 1e6).toPrecision(3)} million`;
+  const a = Math.abs(x); if (a < 1e-4) return '0'; if (a >= 1e12) return `${+(x / 1e12).toPrecision(3)} trillion`; if (a >= 1e9) return `${+(x / 1e9).toPrecision(3)} billion`; if (a >= 1e6) return `${+(x / 1e6).toPrecision(3)} million`;
   return a >= 1000 ? Math.round(x).toLocaleString('en-US') : String(+x.toPrecision(3));
 }
 /** AIs like to write units such as "percentage" or "arbitrary". */
-export const unit = s => { const u = words(s, 14); return /^(percent|percentage|pct)$/i.test(u) ? '%' : /^(none|n\/?a|arbitrary.*|arb.*|unitless|boolean|bool|index|scale|factor|fraction|ratio|count|multiplier|number|units?|-|dollars?|usd)$/i.test(u) ? (/^(dollars?|usd)$/i.test(u) ? '$' : '') : u; };
-export const withUnit = (x, unit) => (unit === '$' ? `${x < 0 ? '-' : ''}$${nice(Math.abs(x))}` : unit === '%' ? `${nice(x)}%` : unit ? `${nice(x)} ${unit}` : nice(x));
+export const unit = s => { const u = words(s, 20).replace(/\s+(per|of|a|an|the|in)$/i, ''); return /^(percent|percentage|pct)$/i.test(u) ? '%' : /^(none|n\/?a|arbitrary.*|arb.*|unitless|boolean|bool|index|scale|factor|fraction|ratio|count|multiplier|number|units?|-|dollars?|usd)$/i.test(u) ? (/^(dollars?|usd)$/i.test(u) ? '$' : '') : u; };
+const NEXT = { thousand: 'million', million: 'billion', billion: 'trillion' };
+export const withUnit = (x, unit) => (Math.abs(x) >= 1000 && NEXT[unit] ? withUnit(x / 1000, NEXT[unit]) : unit === '$' ? `${x < 0 ? '-' : ''}$${nice(Math.abs(x))}` : unit === '%' ? `${nice(x)}%` : unit ? `${nice(x)} ${unit}` : nice(x));
 /** Where a student's own universe stops counting. Bigger than this means it never stops growing. */
 export const ENDLESS = 1e12;
 /** The same seed always gives the same numbers, so every result can be repeated. */

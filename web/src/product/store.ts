@@ -6,12 +6,12 @@ import { ENDLESS, withUnit } from '@core/util.js';
 import { clock, seek } from './clock';
 
 export type Say = { part: string; says: string };
-export type Saved = { id: string; question: string; title: string | null };
+export type Saved = { id: string; question: string; title: string | null; icon?: string };
 type Ask = { part: string; x: number; y: number };
 type State = {
   list: Saved[]; id: string | null; question: string; view: any | null; feed: any[]; error: string | null; refused: { question: string; answer: string | null; note: string | null; retry: boolean } | null;
   u: any | null; run: any | null; values: Record<string, number>; off: string[]; cut: string[]; ghost: { n: number; u: any; run: any; says: string } | null;
-  found: number[]; done: string[]; goals: any[]; active: string | null;
+  found: number[]; done: string[]; moved: boolean; goals: any[]; active: string | null;
   lines: Say[]; line: number; thinking: boolean; mood: string; ask: Ask | null; offer: { parameter: string; value: number }[]; reading: boolean;
   begin(q: string): Promise<void>; open(id: string): Promise<void>; fresh(): void; retry(): Promise<void>; forget(id: string): void;
   change(v: Record<string, number>): void; toggle(kind: 'off' | 'cut', id: string): void; reset(): void;
@@ -19,7 +19,7 @@ type State = {
 };
 const KEY = 'if-you-were-right.sessions', load = (): Saved[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]'); } catch { return []; } };
 const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
-const none = { view: null, feed: [], u: null, run: null, values: {}, off: [], cut: [], ghost: null, found: [], done: [], goals: [], active: null, lines: [], line: 0, offer: [], ask: null, thinking: false, mood: 'idle', error: null, refused: null };
+const none = { view: null, feed: [], u: null, run: null, values: {}, off: [], cut: [], ghost: null, found: [], done: [], moved: false, goals: [], active: null, lines: [], line: 0, offer: [], ask: null, thinking: false, mood: 'idle', error: null, refused: null };
 let stream: EventSource | null = null, travelled: Record<string, [number, number]> = {}, news: number | null = null, firstWinner: any = null;
 
 export const useApp = create<State>((set, get) => {
@@ -49,8 +49,9 @@ export const useApp = create<State>((set, get) => {
     else if (['answered', 'stuck'].includes(v.phase)) { stream?.close(); const retry = v.phase === 'stuck' || Boolean(v.route?.launch); if (!retry) save(get().list.filter(x => x.id !== id)); set({ ...none, id: retry ? id : null, question: v.question, refused: { question: v.question, answer: v.answer, note: v.trouble?.message ?? null, retry } }); }
   }
   function enter(v: any) {
-    const u = build(v.universe.design), values = settings(u.spec, {}), run = u.run({ values }); travelled = {}; firstWinner = run.winner; clock.timed = u.spec.engine !== 'choice'; seek(clock.timed ? 0 : 1, clock.timed);
-    save(get().list.map(x => (x.id === v.id ? { ...x, title: v.universe.title } : x)));
+    const u = build(v.universe.design), values = settings(u.spec, {}), run = u.run({ values }), fits = (g: any) => { try { checkGoal(u, g, { values }); return true; } catch { return false; } }; v.universe.goals = v.universe.goals.filter(fits); // older sessions can have goals about a number that no longer exists
+    travelled = {}; firstWinner = run.winner; clock.timed = u.spec.engine !== 'choice'; seek(clock.timed ? 0 : 1, clock.timed);
+    save(get().list.map(x => (x.id === v.id ? { ...x, title: v.universe.title, icon: u.spec.icon } : x)));
     set({ view: v, u, run, values, goals: v.universe.goals.map((g: any) => checkGoal(u, g, { values })), mood: 'idle', thinking: false, active: u.spec.parameters[0]?.id ?? null, ghost: null, off: [], cut: [], found: [], done: [], refused: null });
   }
   const greet = (g: any) => get().say([...g.tour, ...(g.first_move ? [{ part: `slider:${g.first_move.parameter}`, says: `Your turn. ${g.first_move.why}` }] : [])]);
@@ -58,7 +59,7 @@ export const useApp = create<State>((set, get) => {
     const { u, view, ghost, found, done, values } = get(); let run: any; try { run = u.run(input()); } catch { return; }
     const goals = view.universe.goals.map((g: any) => checkGoal(u, g, input())), won = view.universe.goals.filter((g: any, i: number) => goals[i].met && !done.includes(g.id));
     let other = ghost; if (ghost) try { other = { ...ghost, run: ghost.u.run(input()) }; } catch { /* keep the last run that worked */ }
-    set({ run, goals, ghost: other }); if (!changed) return;
+    set({ run, goals, ghost: other }); if (!changed) return; set({ moved: true });
     const fresh = view.universe.discoveries.map((d: any, i: number) => i).filter((i: number) => { if (found.includes(i)) return false; const d = view.universe.discoveries[i], p = u.spec.parameters.find((x: any) => x.id === d.parameter), seen = travelled[d.parameter]; if (d.kind === 'flip' && d.at === undefined) return run.winner && run.winner !== firstWinner; if (!p || !seen) return ['trap', 'steady'].includes(d.kind) && Object.keys(travelled).length > 0; return d.at !== undefined ? seen[0] <= d.at && seen[1] >= d.at : seen[1] - seen[0] >= 0.6 * (p.max - p.min); });
     if (fresh.length || won.length) { set({ found: [...found, ...fresh], done: [...done, ...won.map((g: any) => g.id)] }); if (news) clearTimeout(news); const lines = [...won.map((g: any) => ({ part: `goal:${g.id}`, says: `You did it! ${g.text}` })), ...fresh.map((i: number) => ({ part: view.universe.discoveries[i].parameter ? `slider:${view.universe.discoveries[i].parameter}` : 'stage', says: view.universe.discoveries[i].text }))]; news = window.setTimeout(() => { if (!get().lines.length && !get().thinking) { get().say(lines); if (won.length) { set({ mood: 'done' }); setTimeout(() => get().mood === 'done' && set({ mood: 'talking' }), 1800); } } }, 550); }
     void values;
@@ -100,6 +101,6 @@ export const useApp = create<State>((set, get) => {
 /** A number with its unit, or the truth about numbers that never stop. */
 export const amount = (v: number, unit?: string): string => (Math.abs(v) >= ENDLESS * 0.5 ? 'endless' : withUnit(v, unit));
 /** Colours for whatever is on screen, always the same for the same thing. */
-export const PALETTE = ['#1b3bff', '#e10600', '#ff1e8a', '#0c0e24', '#7f92ff', '#ff8a7a', '#ff9fce', '#5a6080', '#0a1f9c', '#8f0400', '#b4005a', '#aab4ff', '#3b3f5c', '#ff5a4f'];
+export const PALETTE = ['#28485c', '#a8321a', '#d9853b', '#12130f', '#5f8299', '#cd7a55', '#ecb87c', '#5d5a47', '#16303f', '#6e1d0d', '#7c3f0c', '#93acb8', '#3f3d30', '#c4552f'];
 export const tint = (spec: any, id: string) => PALETTE[Math.max(0, spec.entities.findIndex((e: any) => e.id === id)) % PALETTE.length];
 export const meterTint = (spec: any, m: any) => { const e = spec.entities.find((x: any) => x.id === m.formula); return e ? tint(spec, e.id) : m.id === 'first_payoff' ? PALETTE[1] : m.id === 'second_payoff' ? PALETTE[0] : m.id.startsWith('rival') ? PALETTE[1] : PALETTE[0]; };

@@ -7,7 +7,7 @@ Ask about anything complicated, and get a small universe you can play with until
 Then comes the part that gives it its name: **say how you think it works**, and your idea becomes a rule in a second universe that runs beside the first. You see exactly where the two disagree.
 
 ## What you see
-1. **Intro:** a storm of letters settles into our name, and someone waves.
+1. **Intro:** someone sits on a cliff above the clouds with a laptop. The camera flies into the screen, a storm of letters settles into our name, and Iffy says hello.
 2. **Landing page:** what this is, with a crowd at the bottom getting their questions answered.
 3. **The product:** ask a question, and it becomes a session. Simple questions are turned away with their answer.
 
@@ -57,4 +57,4 @@ question → Router → plain answer
 
 `docs/API.md` describes the API. The page is in `web/` (React, Vite, Three.js, GSAP).
 
-**Credits:** the landing page crowd is adapted from the Reachable hero on 21st.dev, with Open Peeps drawings by Pablo Stanley (CC0). The intro and Iffy are our own. Physics-only code from before is in `archive/` on the original computer, not in git.
+**Credits:** the objects are 3D versions of [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft (MIT) and of silhouettes from [Game-icons.net](https://game-icons.net) by Lorc, Delapouite and contributors ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and made solid). The landing page crowd is adapted from the Reachable hero on 21st.dev, with Open Peeps drawings by Pablo Stanley (CC0). The intro takes its mood from Prisma Hero (rahil1202, 21st.dev), but the scene, clouds and code are our own, and so is Iffy. Physics-only code from before is in `archive/` on the original computer, not in git.

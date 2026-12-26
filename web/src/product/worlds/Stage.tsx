@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useApp } from '../store';
 import { layer } from './bits';
+import { Place } from './Place';
 import { Choice } from './Choice';
 import { Game } from './Game';
 import { Network } from './Network';
@@ -16,7 +17,7 @@ const FRAME: Record<string, { r: number; look: number; apart: number }> = { syst
 function Rig({ engine, split }: { engine: string; split: boolean }) {
   const { camera, size, invalidate } = useThree(), f = FRAME[engine];
   useEffect(() => { camera.position.set(0, f.look + 11, 17); camera.lookAt(0, f.look, 0); invalidate(); }, [engine]);
-  useFrame((_, dt) => { const c = camera as THREE.PerspectiveCamera, wide = split ? f.apart + f.r : f.r, half = Math.tan(((c.fov / 2) * Math.PI) / 180) * 20.2, want = Math.min((half * (size.width / size.height)) / (wide * 1.06), half / (f.r * 0.62)); c.zoom += (want - c.zoom) * Math.min(1, dt * 3.5); c.updateProjectionMatrix(); });
+  useFrame((_, dt) => { const c = camera as THREE.PerspectiveCamera, wide = split ? f.apart + f.r : f.r, half = Math.tan(((c.fov / 2) * Math.PI) / 180) * 20.2, want = Math.min((half * (size.width / size.height)) / (wide * 1.06 + 1.1), half / (f.r * 0.62)); c.zoom += (want - c.zoom) * Math.min(1, dt * 3.5); c.updateProjectionMatrix(); });
   return <OrbitControls makeDefault target={[0, f.look, 0]} enablePan={false} enableZoom={false} minPolarAngle={0.35} maxPolarAngle={1.42} minAzimuthAngle={-1.1} maxAzimuthAngle={1.1} />;
 }
 function Halves({ engine }: { engine: string }) {
@@ -29,9 +30,9 @@ export function Stage() {
   return (
     <><div className="labels" ref={el => { if (el) layer.current = el; }} /><Canvas flat shadows="percentage" dpr={split ? [1, 1.5] : [1, 2]} camera={{ fov: 30, position: [0, 12, 17], near: 1, far: 80 }} gl={{ antialias: true, alpha: true }}>
       <ambientLight intensity={0.95} /><directionalLight position={[-5, 12, 7]} intensity={2.05} castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0004} shadow-normalBias={0.03}><orthographicCamera attach="shadow-camera" args={[-15, 15, 12, -12, 1, 40]} /></directionalLight>
-      <Environment resolution={128} frames={1} environmentIntensity={0.3}><color attach="background" args={['#eef1ff']} /><Lightformer intensity={3} position={[0, 8, 2]} rotation-x={Math.PI / 2} scale={[14, 8, 1]} /><Lightformer intensity={1.6} position={[-9, 3, 4]} rotation-y={1.1} scale={[4, 7, 1]} color="#ffd3e6" /><Lightformer intensity={1.4} position={[9, 3, 4]} rotation-y={-1.1} scale={[4, 7, 1]} color="#cfd7ff" /></Environment>
-      <Rig engine={engine} split={split} /><Halves key={id} engine={engine} />
-      <gridHelper args={[56, 56, '#b9c3ff', '#dfe4ff']} position-y={-0.16} /><ContactShadows position-y={-0.15} opacity={0.32} scale={30} blur={2.4} far={5} color="#1a2050" />
+      <Environment resolution={128} frames={1} environmentIntensity={0.3}><color attach="background" args={['#efecd9']} /><Lightformer intensity={3} position={[0, 8, 2]} rotation-x={Math.PI / 2} scale={[14, 8, 1]} /><Lightformer intensity={1.6} position={[-9, 3, 4]} rotation-y={1.1} scale={[4, 7, 1]} color="#f0c48e" /><Lightformer intensity={1.4} position={[9, 3, 4]} rotation-y={-1.1} scale={[4, 7, 1]} color="#e8c79a" /></Environment>
+      <Rig engine={engine} split={split} /><Place key={`place${id}`} radius={FRAME[engine].r} /><Halves key={id} engine={engine} />
+      <gridHelper args={[56, 56, '#b9a98a', '#d9d3b4']} position-y={-0.52} /><ContactShadows position-y={-0.5} opacity={0.32} scale={30} blur={2.4} far={5} color="#2a2318" />
     </Canvas></>
   );
 }

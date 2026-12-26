@@ -1,6 +1,8 @@
 // A universe is entities, the rules they follow, and parameters the student can change. The subject doesn't matter here.
 // An AI writes the design. This file checks it, makes it runnable, and is the only thing that says what happens in it.
 import { compile, TAKEN } from './formula.js';
+import { settingFor } from './settings.js';
+import { dress, thing } from './things.js';
 import { BadUniverse, clamp, id, unit, words } from './util.js';
 import * as system from './engines/system.js';
 import * as network from './engines/network.js';
@@ -9,10 +11,9 @@ import * as choice from './engines/choice.js';
 import * as steps from './engines/steps.js';
 
 export const ENGINES = { system, network, game, choice, steps };
-/** How an entity can appear. The page draws each of these. */
-export const LOOKS = ['liquid', 'crowd', 'tower', 'orb', 'plant', 'animal', 'person', 'building', 'coin', 'machine', 'fire', 'cloud', 'ship', 'cell', 'block', 'light'];
 export const GOOD = ['high', 'low', 'steady', 'none'];
-export const look = l => (LOOKS.includes(l) ? l : 'orb');
+/** What the designer says something looks like, in plain words. `dress` turns it into a picture. */
+export const look = l => words(l, 40);
 
 /** Collects every problem in one go, so one repair can fix them all. */
 export function checker() {
@@ -38,9 +39,9 @@ export function build(design, { wild = false } = {}) {
   });
   const base = { engine: design.engine, title: words(design.title, 50), metaphor: words(design.metaphor, 220), assumptions: (design.assumptions ?? []).slice(0, 4).map(a => words(a, 140)).filter(Boolean), parameters };
   const made = engine.build({ ...design, ...base }, { c, used, wild, names: parameters.map(p => p.id) }); c.done();
-  const spec = { ...base, ...made.spec };
+  const spec = picture({ ...base, ...made.spec }, design);
   return {
-    spec, rules: made.rules ?? [], pushes: made.pushes,
+    spec, rules: made.rules ?? [], pushes: made.pushes, get entities_at_start() { return made.begin?.(settings(spec)); },
     /** `input` is { values, off, cut }: slider positions, events switched off, links cut. */
     run(input = {}) {
       const p = settings(spec, input), out = made.run(p, { off: new Set(input.off ?? []), cut: new Set(input.cut ?? []) });
@@ -48,6 +49,11 @@ export function build(design, { wild = false } = {}) {
       return { values: p, ...out, end: Object.fromEntries(Object.entries(out.meters).map(([k, s]) => [k, s.at(-1)])) };
     },
   };
+}
+/** Choose the pictures and the place. None of this changes what happens, only how it looks. */
+function picture(spec, design) {
+  const used = new Set(), entities = dress(spec.entities, used, { network: 'building', game: 'person' }[spec.engine]), small = (list, least) => list?.map(x => ({ ...x, look: thing('', x.name, used, least) ?? undefined }));
+  return { ...spec, entities, setting: settingFor(design.setting, [spec.title, entities.map(e => e.name).join(' '), spec.metaphor, spec.parameters.map(p => p.name).join(' ')], { game: 'court', choice: 'court', steps: 'computer', network: 'map' }[spec.engine]), icon: thing('', spec.title, new Set(), 0.7) ?? entities[0]?.look, parameters: small(spec.parameters, 0.6), ...(spec.options && { options: small(spec.options, 0.45) }), ...(spec.concerns && { concerns: small(spec.concerns, 0.45) }), ...(spec.moves && { cargo: thing('', spec.unit, used, 0.7) ?? thing('', spec.title, used, 0.7) }) };
 }
 /** Everything on screen that can be pointed at, asked about or explained, with the facts behind it. */
 export function parts(spec) {

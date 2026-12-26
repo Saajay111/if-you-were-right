@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { nice, withUnit } from '@core/util.js';
+/** Axis numbers have little room. */
+const short = (v: number) => nice(v).replace(/ (m|b|tr)illion/, (_, k) => k[0].toUpperCase());
 
 export type Series = { id: string; name: string; color: string; values: number[]; dashed?: boolean };
 type Props = { times: number[]; series: Series[]; unit?: string; timeUnit?: string; marks?: { t: number; name: string }[]; now?: number; height?: number; most?: number; zero?: boolean; onScrub?: (k: number) => void };
@@ -19,15 +21,15 @@ export function Chart({ times, series, unit = '', timeUnit = '', marks = [], now
     <div ref={box} className="chart" style={{ position: 'relative', touchAction: 'pan-y' }} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHover(null)}>
       <svg width={w} height={height} style={{ display: 'block' }}>
         <clipPath id={clip}><rect x="0" y="0" width={X(now * end)} height={height} /></clipPath>
-        {ticks(lo, hi).map(v => <g key={v}><line x1={L} x2={w - R} y1={Y(v)} y2={Y(v)} stroke="#e4e7f4" /><text x={L - 8} y={Y(v) + 4} textAnchor="end">{nice(v)}</text></g>)}
+        {ticks(lo, hi).map(v => <g key={v}><line x1={L} x2={w - R} y1={Y(v)} y2={Y(v)} stroke="#cbc9b0" /><text x={L - 8} y={Y(v) + 4} textAnchor="end">{short(v)}</text></g>)}
         {ticks(0, end, Math.max(2, Math.min(6, w / 110))).map(v => <text key={v} x={X(v)} y={height - 8} textAnchor="middle">{nice(v)}</text>)}
-        <line x1={L} x2={w - R} y1={height - B} y2={height - B} stroke="#0c0e24" strokeWidth="1.5" />
-        {marks.map((m, i) => <g key={i}><line x1={X(m.t)} x2={X(m.t)} y1={T} y2={height - B} stroke="#e10600" strokeDasharray="3 4" />{w > 300 ? <text x={X(m.t) + (X(m.t) > w * 0.5 ? -5 : 5)} y={T + 10} textAnchor={X(m.t) > w * 0.5 ? 'end' : 'start'} style={{ fill: '#e10600' }}>{m.name}</text> : <path d={`M${X(m.t) - 5} ${T}h10l-5 7z`} fill="#e10600"><title>{m.name}</title></path>}</g>)}
+        <line x1={L} x2={w - R} y1={height - B} y2={height - B} stroke="#12130f" strokeWidth="1.5" />
+        {marks.map((m, i) => <g key={i}><line x1={X(m.t)} x2={X(m.t)} y1={T} y2={height - B} stroke="#a8321a" strokeDasharray="3 4" />{w > 300 ? <text x={X(m.t) + (X(m.t) > w * 0.5 ? -5 : 5)} y={T + 10} textAnchor={X(m.t) > w * 0.5 ? 'end' : 'start'} style={{ fill: '#a8321a' }}>{m.name}</text> : <path d={`M${X(m.t) - 5} ${T}h10l-5 7z`} fill="#a8321a"><title>{m.name}</title></path>}</g>)}
         {series.map(s => <g key={s.id} fill="none" strokeLinejoin="round" strokeLinecap="round"><path d={path(s.values)} stroke={s.color} strokeWidth="1.5" opacity=".28" /><path d={path(s.values)} stroke={s.color} strokeWidth="3" strokeDasharray={s.dashed ? '1 7' : undefined} clipPath={`url(#${clip})`} /></g>)}
-        <line x1={X(at * end)} x2={X(at * end)} y1={T} y2={height - B} stroke="#0c0e24" strokeWidth="1" opacity={hover === null && now >= 1 ? 0 : 0.5} />
+        <line x1={X(at * end)} x2={X(at * end)} y1={T} y2={height - B} stroke="#12130f" strokeWidth="1" opacity={hover === null && now >= 1 ? 0 : 0.5} />
         {series.map(s => <circle key={s.id} cx={X(at * end)} cy={Y(along(s.values, at))} r="4.5" fill="#fff" stroke={s.color} strokeWidth="3" />)}
       </svg>
-      {hover !== null && <div className="num" style={{ position: 'absolute', top: 6, [tip ? 'right' : 'left']: tip ? w - X(at * end) + 12 : X(at * end) + 12, background: '#0c0e24', color: '#fff', borderRadius: 8, padding: '7px 10px', fontSize: 12, lineHeight: 1.6, pointerEvents: 'none', whiteSpace: 'nowrap', zIndex: 5 }}><div style={{ opacity: 0.75 }}>{nice(at * end)} {timeUnit}</div>{series.map(s => <div key={s.id}><i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 9, background: s.color, marginRight: 7 }} />{s.name} {withUnit(along(s.values, at), unit)}</div>)}</div>}
+      {hover !== null && <div className="num" style={{ position: 'absolute', top: 6, [tip ? 'right' : 'left']: tip ? w - X(at * end) + 12 : X(at * end) + 12, background: '#12130f', color: '#fff', borderRadius: 8, padding: '7px 10px', fontSize: 12, lineHeight: 1.6, pointerEvents: 'none', whiteSpace: 'nowrap', zIndex: 5 }}><div style={{ opacity: 0.75 }}>{nice(at * end)} {timeUnit}</div>{series.map(s => <div key={s.id}><i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 9, background: s.color, marginRight: 7 }} />{s.name} {withUnit(along(s.values, at), unit)}</div>)}</div>}
     </div>
   );
 }

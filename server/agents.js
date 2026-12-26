@@ -1,7 +1,8 @@
 // The AI agents. They sort questions, design universes, repair them and talk about them.
 // None of them decides what happens in a universe. The code in core/ does.
 import { ask } from './groq.js';
-import { GOOD, LOOKS, parts } from '../core/universe.js';
+import { SETTINGS } from '../core/settings.js';
+import { GOOD, parts } from '../core/universe.js';
 import { METHODS } from '../core/engines/steps.js';
 
 const obj = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -42,17 +43,17 @@ export const decide = ({ signals, lookup, harmful }) => !harmful && signals.leng
 const BASICS = `You design small playable universes that help a curious 13-year-old understand something complicated. A program runs your design, so everything must be exact.
 
 Turn abstract ideas into things you can see and touch:
-- entities are the things on screen. Always use the real names from the subject (Serbia, Rabbits, Trust, Savings), never names from the metaphor. "look" gives abstract ones a body: trust can look like a liquid, an empire like a building.
+- entities are the things on screen. Always use the real names from the subject (Serbia, Rabbits, Trust, Savings), never names from the metaphor. "look" is the object, animal, person or place that pictures it best, in 1 to 3 everyday words: "wolf", "cargo ship", "price tag", "microbe", "castle". Give abstract ones a body: trust can be a "handshake", inflation a "balloon". Use a different look for every entity, and never a shape or a word like "liquid".
 - parameters are sliders. Each is a real cause the student might wonder about, and MUST appear by its id in at least one formula. Use 2 to 4, with ranges where interesting things happen at both ends.
 - meters are results worth watching. "good" says which way is better: high, low, steady, or none if there's no better way.
-"title": 2 to 5 words. "metaphor": one vivid sentence saying what the student sees and what it stands for. "assumptions": 2 or 3 short, honest notes on what this simple model leaves out or guesses.
+"setting": the place this belongs in. "title": 2 to 5 words. "metaphor": one vivid sentence saying what the student sees and what it stands for. "assumptions": 2 or 3 short, honest notes on what this simple model leaves out or guesses.
 When one thing eats, uses or spends another, the first gains and the second loses. Meters are amounts, never yes/no.
 Use realistic sizes and correct cause and effect. Never invent precise historical figures: use round relative amounts instead and say so in assumptions.
 
-ids are lowercase words joined by _ and never repeat. Formulas may use only ids, numbers, + - * / ^ < > <= >= ( ) and min(a,b) max(a,b) abs(x) sqrt(x) exp(x) log(x) floor(x) round(x) sin(x) cos(x) if(test,yes,no). No other words. "look" is one of the allowed looks. ${DATA}`;
-const parameter = obj({ id: text, name: text, unit: text, min: number, max: number, start: number }), meter = obj({ id: text, name: text, unit: text, formula: text, good: one(GOOD) }), looks = one(LOOKS);
+ids are lowercase words joined by _ and never repeat. Formulas may use only ids, numbers, + - * / ^ < > <= >= ( ) and min(a,b) max(a,b) abs(x) sqrt(x) exp(x) log(x) floor(x) round(x) sin(x) cos(x) if(test,yes,no). No other words. ${DATA}`;
+const parameter = obj({ id: text, name: text, unit: text, min: number, max: number, start: number }), meter = obj({ id: text, name: text, unit: text, formula: text, good: one(GOOD) }), looks = text;
 const truths = list(obj({ cause: text, effect: text, goes: one(['up', 'down']) }));
-const head = { title: text, metaphor: text }, tail = { assumptions: list(text) };
+const head = { title: text, metaphor: text, setting: one(SETTINGS) }, tail = { assumptions: list(text) };
 const DESIGN = {
   system: {
     schema: obj({ ...head, parameters: list(parameter), entities: list(obj({ id: text, name: text, unit: text, look: looks, start: text, rule: text, can_go_negative: yes })), meters: list(meter), events: list(obj({ name: text, at: number, entity: text, formula: text })), time: obj({ unit: text, length: number, smooth: yes }), truths, ...tail }),
@@ -112,14 +113,16 @@ const VOICE = 'You talk to a curious 13-year-old in short, plain sentences. Use 
 const step = spec => obj({ part: one(parts(spec).map(p => p.id)), says: text });
 /** What Iffy says at each stop if the AI is busy: the plain facts. */
 const plainTour = spec => parts(spec).filter(p => /^(stage|entity|slider)/.test(p.id)).slice(0, 6).map(p => ({ part: p.id, says: p.id === 'stage' ? spec.metaphor : p.id.startsWith('slider') ? `Move "${p.name}" to change how everything else behaves.` : `This is ${p.name}. Watch it as time runs.` }));
+/** What to promise about a slider. An AI promised things that never happened, so this comes from what was measured. */
+const teaser = (p, discoveries) => (discoveries.some(d => d.parameter === p.id && d.at !== undefined) ? `Move “${p.name}” slowly. Somewhere along the way, something changes suddenly.` : discoveries.some(d => d.parameter === p.id) ? `Move “${p.name}” all the way and see what surprises you.` : `Move “${p.name}” and watch what follows it.`);
 export async function guide({ question, spec, discoveries }) {
   try {
     const { data, model } = await ask({
       name: 'guide', maxTokens: 900, patience: 45000, schema: obj({ welcome: text, tour: list(step(spec)), first_move: obj({ parameter: one(spec.parameters.map(p => p.id)), value: number, why: text }), question: text }),
-      system: `${VOICE} "welcome": at most 2 sentences on what they're looking at and how it links to their question. "tour": 4 to 6 stops, each a part of the picture and one or two sentences (at most 30 words) on what it stands for in real life and what to look at. Start with "stage", then the parts that matter most, ending on a slider. Don't mention ids. "first_move": one slider to try, a value inside its range that makes something surprising happen, and "why": a teaser of at most 15 words that does not give away the result. "question": one question that can only be answered by playing. Don't give away the discoveries.`,
+      system: `${VOICE} "welcome": at most 2 sentences on what they're looking at and how it links to their question. "tour": 4 to 6 stops, each a part of the picture and one or two sentences (at most 30 words) on what it stands for in real life and what to look at. Start with "stage", then the parts that matter most, ending on a slider. Don't mention ids. "first_move": one slider to try, a value inside its range that makes something surprising happen, and "why": your reason, in a few words. "question": one question that can only be answered by playing. Don't give away the discoveries.`,
       user: JSON.stringify({ question, universe: spec.title, shows: spec.metaphor, parts: parts(spec).map(p => `${p.id} = ${p.name}: ${p.facts}`.slice(0, 180)).slice(0, 26), sliders: spec.parameters.map(({ id, name, min, max, start }) => ({ id, name, min, max, start })), discoveries: discoveries.map(d => d.text) }),
     });
-    const p = spec.parameters.find(x => x.id === data.first_move.parameter); return { welcome: data.welcome, tour: data.tour.slice(0, 7), first_move: p && { ...data.first_move, value: Math.min(p.max, Math.max(p.min, data.first_move.value)) }, question: data.question, by: model };
+    const p = spec.parameters.find(x => x.id === data.first_move.parameter); return { welcome: data.welcome, tour: data.tour.filter((t, i, all) => t.says.trim() && all.findIndex(x => x.says === t.says) === i).slice(0, 7), first_move: p && { ...data.first_move, why: teaser(p, discoveries), value: Math.min(p.max, Math.max(p.min, data.first_move.value)) }, question: data.question, by: model };
   } catch { // the measurements are enough for a plain welcome
     const d = discoveries.find(x => x.parameter), p = d && spec.parameters.find(x => x.id === d.parameter); return { welcome: spec.metaphor, tour: plainTour(spec), first_move: p ? { parameter: p.id, value: p.max - p.start > p.start - p.min ? p.max : p.min, why: `Move "${p.name}" all the way and watch what changes.` } : null, question: p ? `What does "${p.name}" change, and why?` : null, by: null };
   }
@@ -139,10 +142,12 @@ export async function explainIdea({ says, before, after, difference }) {
 }
 // ---------------------------------------------------------------- 6. Follow-up questions
 export async function reply({ question, text: said, about, spec, values, now, rules, before }) {
-  const { data, model } = await ask({
+  const once = nudge => ask({
     name: 'reply', maxTokens: 700, patience: 45000, schema: obj({ steps: list(step(spec)), set: list(obj({ parameter: one(spec.parameters.map(p => p.id)), value: number })) }),
     system: `${VOICE} The student is playing with a simulation and asks something. "steps": your answer, split into 1 to 4 short steps of one or two sentences. Each step points at the part of the picture it talks about, and together they read as one answer. If the student pointed at a part, start there. Don't mention ids. If playing would show it better, move sliders with "set" and say what to watch. Otherwise "set" is []. If the model can't answer it, say what it leaves out. ${DATA}`,
-    user: JSON.stringify({ first_question: question, universe: spec.title, assumptions: spec.assumptions, parts: parts(spec).map(p => `${p.id} = ${p.name}`).slice(0, 40), ...(about && { pointing_at: about }), sliders: spec.parameters.map(({ id, name, min, max }) => ({ id, name, min, max, now: values[id] })), rules: rules.slice(0, 10).map(r => `${r.id}: ${r.formula}`), results_now: now, earlier: before, student: said }),
+    user: JSON.stringify({ first_question: question, universe: spec.title, assumptions: spec.assumptions, parts: parts(spec).map(p => `${p.id} = ${p.name}`).slice(0, 40), ...(about && { pointing_at: about }), sliders: spec.parameters.map(({ id, name, min, max }) => ({ id, name, min, max, now: values[id] })), rules: rules.slice(0, 10).map(r => `${r.id}: ${r.formula}`), results_now: now, earlier: before, student: said, ...(nudge && { note: 'Your last answer was empty. Give at least one step.' }) }),
   });
-  const steps = data.steps.slice(0, 5); return { reply: steps.map(s => s.says).join(' '), steps, set: data.set.slice(0, 4).map(s => { const p = spec.parameters.find(x => x.id === s.parameter); return p && Number.isFinite(s.value) ? { parameter: p.id, value: Math.min(p.max, Math.max(p.min, s.value)) } : null; }).filter(Boolean), by: model };
+  // Light models sometimes send back nothing at all. Ask once more, and never leave the student with silence.
+  const spoken = d => d.steps.filter(s => s.says.trim()).slice(0, 5); let { data, model } = await once(false); if (!spoken(data).length) ({ data, model } = await once(true));
+  const steps = spoken(data); if (!steps.length) steps.push({ part: about ? about.split(' = ')[0] : 'stage', says: 'I couldn’t put that into words. Try asking it another way, or move a slider and watch what changes.' }); return { reply: steps.map(s => s.says).join(' '), steps, set: data.set.slice(0, 4).map(s => { const p = spec.parameters.find(x => x.id === s.parameter); return p && Number.isFinite(s.value) ? { parameter: p.id, value: Math.min(p.max, Math.max(p.min, s.value)) } : null; }).filter(Boolean), by: model };
 }

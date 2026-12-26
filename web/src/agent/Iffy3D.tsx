@@ -6,7 +6,7 @@ import * as THREE from 'three';
 /** Iffy in 3D: a small planet with a face, a ring and a question-mark curl. `motion` is written by whoever moves it. */
 export type Motion = { vx: number; vy: number; lookX: number; lookY: number };
 export type Mood = 'idle' | 'thinking' | 'working' | 'talking' | 'done' | 'resting' | string;
-const INK = '#0c0e24';
+const INK = '#12130f';
 function Body({ mood, motion }: { mood: Mood; motion: { current: Motion } }) {
   const all = useRef<THREE.Group>(null), ring = useRef<THREE.Mesh>(null), eyes = useRef<THREE.Group>(null), mouth = useRef<THREE.Mesh>(null), curl = useRef<THREE.Group>(null), dots = useRef<THREE.Group>(null), s = useRef({ blink: 2, spin: 0, hop: 0 });
   const path = useMemo(() => new THREE.CatmullRomCurve3([[0, 0.9, 0], [0, 1.12, 0], [0.2, 1.3, 0], [0.22, 1.52, 0], [0.02, 1.66, 0], [-0.17, 1.55, 0]].map(p => new THREE.Vector3(...(p as [number, number, number])))), []);
@@ -20,17 +20,17 @@ function Body({ mood, motion }: { mood: Mood; motion: { current: Motion } }) {
   });
   return (
     <group ref={all}>
-      <mesh scale={[1, 0.95, 0.97]}><sphereGeometry args={[0.94, 48, 36]} /><meshPhysicalMaterial color="#ff1e8a" roughness={0.34} clearcoat={0.7} clearcoatRoughness={0.25} /></mesh>
-      <mesh ref={ring}><torusGeometry args={[1.34, 0.085, 16, 90]} /><meshPhysicalMaterial color="#1b3bff" roughness={0.25} clearcoat={0.8} /></mesh>
+      <mesh scale={[1, 0.95, 0.97]}><sphereGeometry args={[0.94, 48, 36]} /><meshPhysicalMaterial color="#d9853b" roughness={0.34} clearcoat={0.7} clearcoatRoughness={0.25} /></mesh>
+      <mesh ref={ring}><torusGeometry args={[1.34, 0.085, 16, 90]} /><meshPhysicalMaterial color="#28485c" roughness={0.25} clearcoat={0.8} /></mesh>
       <mesh position={[0, 0, 0]} rotation={[1.22, 0.32, 0]}><torusGeometry args={[1.34, 0.02, 8, 90]} /><meshBasicMaterial color="#9fb0ff" transparent opacity={0.5} /></mesh>
       <group ref={eyes}>{[-0.28, 0.28].map(x => <group key={x} position={[x, 0.16, 0.84]} rotation={[-0.14, x * 0.95, 0]}><mesh scale={[1, 1.65, 0.55]}><sphereGeometry args={[0.115, 20, 16]} /><meshPhysicalMaterial color={INK} roughness={0.08} clearcoat={1} /></mesh><mesh position={[0.035, 0.08, 0.06]}><sphereGeometry args={[0.034, 10, 8]} /><meshBasicMaterial color="#fff" /></mesh></group>)}</group>
       <mesh ref={mouth} position={[0, -0.2, 0.87]} rotation={[0.2, 0, Math.PI]}><circleGeometry args={[0.14, 24, 0, Math.PI]} /><meshBasicMaterial color={INK} side={THREE.DoubleSide} /></mesh>
-      {[-0.52, 0.52].map(x => <mesh key={x} position={[x, -0.08, 0.77]} rotation={[0, x * 1.1, 0]} scale={[1, 0.65, 0.3]}><sphereGeometry args={[0.1, 14, 10]} /><meshBasicMaterial color="#e10600" transparent opacity={0.45} /></mesh>)}
-      <group ref={curl}><mesh><tubeGeometry args={[path, 40, 0.065, 12]} /><meshStandardMaterial color={INK} roughness={0.4} /></mesh><mesh position={[-0.17, 1.55, 0]}><sphereGeometry args={[0.13, 18, 14]} /><meshPhysicalMaterial color="#e10600" clearcoat={0.8} roughness={0.3} /></mesh></group>
-      <group ref={dots} position-y={0.95} visible={false}>{[0, 1, 2].map(i => <mesh key={i} position={[Math.cos(i * 2.09) * 0.62, 0.18, Math.sin(i * 2.09) * 0.62]}><sphereGeometry args={[0.085, 14, 10]} /><meshBasicMaterial color={['#1b3bff', '#e10600', INK][i]} /></mesh>)}</group>
+      {[-0.52, 0.52].map(x => <mesh key={x} position={[x, -0.08, 0.77]} rotation={[0, x * 1.1, 0]} scale={[1, 0.65, 0.3]}><sphereGeometry args={[0.1, 14, 10]} /><meshBasicMaterial color="#a8321a" transparent opacity={0.45} /></mesh>)}
+      <group ref={curl}><mesh><tubeGeometry args={[path, 40, 0.065, 12]} /><meshStandardMaterial color={INK} roughness={0.4} /></mesh><mesh position={[-0.17, 1.55, 0]}><sphereGeometry args={[0.13, 18, 14]} /><meshPhysicalMaterial color="#a8321a" clearcoat={0.8} roughness={0.3} /></mesh></group>
+      <group ref={dots} position-y={0.95} visible={false}>{[0, 1, 2].map(i => <mesh key={i} position={[Math.cos(i * 2.09) * 0.62, 0.18, Math.sin(i * 2.09) * 0.62]}><sphereGeometry args={[0.085, 14, 10]} /><meshBasicMaterial color={['#28485c', '#a8321a', INK][i]} /></mesh>)}</group>
     </group>
   );
 }
 export function Iffy3D({ mood, motion }: { mood: Mood; motion: { current: Motion } }) {
-  return <Canvas flat dpr={[1, 2]} camera={{ fov: 28, position: [0, 0.35, 8.1] }} gl={{ alpha: true, antialias: true }} style={{ pointerEvents: 'none' }}><ambientLight intensity={1.35} /><directionalLight position={[-3, 5, 5]} intensity={1.75} /><Environment resolution={64} frames={1} environmentIntensity={0.35}><color attach="background" args={['#ffe6f2']} /><Lightformer intensity={4} position={[-2, 4, 4]} scale={[4, 2, 1]} /><Lightformer intensity={2} position={[4, 0, 3]} rotation-y={-1} scale={[2, 5, 1]} color="#cfd7ff" /></Environment><Body mood={mood} motion={motion} /></Canvas>;
+  return <Canvas flat dpr={[1, 2]} camera={{ fov: 28, position: [0, 0.35, 8.1] }} gl={{ alpha: true, antialias: true }} style={{ pointerEvents: 'none' }}><ambientLight intensity={1.35} /><directionalLight position={[-3, 5, 5]} intensity={1.75} /><Environment resolution={64} frames={1} environmentIntensity={0.35}><color attach="background" args={['#ffe6f2']} /><Lightformer intensity={4} position={[-2, 4, 4]} scale={[4, 2, 1]} /><Lightformer intensity={2} position={[4, 0, 3]} rotation-y={-1} scale={[2, 5, 1]} color="#e8c79a" /></Environment><Body mood={mood} motion={motion} /></Canvas>;
 }

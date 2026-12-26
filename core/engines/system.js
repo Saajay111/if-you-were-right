@@ -15,6 +15,7 @@ export function build(d, { c, used, names, wild }) {
   return {
     spec: { time, entities: entities.map(e => e.spec), events: events.map(e => e.spec), meters: watch.map(m => m.spec) },
     rules: entities.map(e => ({ id: e.spec.id, says: `how ${e.spec.name} changes each ${time.unit.replace(/s$/, '')}`, formula: e.rule.text, names: all, set: (s, f) => { s.entities.find(x => id(x.id || x.name) === e.spec.id).rule = f; } })),
+    begin: p => Object.fromEntries(entities.map(e => [e.spec.id, e.start.run(p)])),
     /** Does more of one amount make another grow faster (1), slower (-1) or neither (0)? Measured along a real run. */
     pushes(cause, effect, run) {
       const e = entities.find(x => x.spec.id === effect); let sum = 0, size = 0;

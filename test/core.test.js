@@ -54,3 +54,23 @@ test('goals can be reached, are not already done, and discoveries are true', () 
 test('the student\'s idea runs beside the model', () => { const c = compare(lake, { target: 'fish', formula: '0.4*fish*(1-fish/500)' }); assert.equal(c.same, false); assert.ok(c.difference.yours !== c.difference.model); assert.equal(compare(lake, { target: 'fish', formula: '(0.4*fish)*(1-fish/500)-0.01*boats*fish' }).same, true); const twice = structuredClone(lake); twice.meters.push({ ...twice.meters[0], id: 'again', name: 'Again' }); assert.equal(build(twice).spec.meters.length, build(lake).spec.meters.length); const wild = compare(lake, { target: 'fish', formula: '0.9*fish' }); assert.equal(wild.endless, true); assert.match(wild.text, /without ever stopping/); assert.ok(build(wild.design, { wild: true }).run().entities.fish.every(Number.isFinite)); assert.throws(() => compare(lake, { target: 'nope', formula: '1' }), BadUniverse); assert.throws(() => compare(lake, { target: 'fish', formula: 'alert(1)' }), BadUniverse); });
 test('sliders can\'t be pushed out of range, and runs repeat exactly', () => { const u = build(lake); assert.equal(u.run({ values: { boats: 1e9 } }).values.boats, 50); assert.equal(u.run({ values: { boats: 'lots' } }).values.boats, 10); assert.deepEqual(u.run(), u.run()); assert.equal(Object.keys(ENGINES).length, 5); });
 test('numbers and names read well', () => { assert.equal(withUnit(1234.5, '$'), '$1,235'); assert.equal(withUnit(-5, '$'), '-$5'); assert.equal(withUnit(12.345, '%'), '12.3%'); assert.equal(nice(4.8e-285), '0'); assert.equal(nice(2.5e6), '2.5 million'); assert.equal(unit('percentage'), '%'); assert.equal(unit('arbitrary'), ''); assert.equal(words('Cooperate (share the food)', 18), 'Cooperate (share'); });
+
+test('pictures: words find the right thing, and nothing on screen repeats if it can be helped', async () => {
+  const { dress, thing, THINGS } = await import('../core/things.js');
+  for (const [words, want] of [['wolf', 'wolf'], ['Wolves', 'wolf'], ['cargo ship', 'cargo-ship'], ['price tag', 'label'], ['bacteria', 'microbe'], ['honeybee', 'honeybee']]) assert.equal(thing(words), want);
+  assert.equal(thing('qwxz', 'zzqx'), null);
+  const four = dress([{ name: 'Baghdad', look: 'building' }, { name: 'Kashgar', look: 'building' }, { name: 'Zzyzx', look: 'building' }, { name: 'Qqq', look: 'nonsense word' }]); assert.equal(new Set(four.map(e => e.look)).size, 4); assert.ok(four.every(e => THINGS[e.look]));
+  assert.equal(dress([{ name: 'Rabbits', look: 'rabbit' }])[0].alive, true); assert.equal(dress([{ name: 'Infected people', look: 'person' }])[0].alive, false); assert.equal(dress([{ name: 'Price', look: 'price tag' }])[0].alive, false);
+});
+test('settings: a good pick is kept, and anything else is worked out from the words', async () => {
+  const { settingFor } = await import('../core/settings.js');
+  assert.equal(settingFor('sea', ['A bank']), 'sea'); assert.equal(settingFor('nowhere', ['Rabbits and wolves', 'grass']), 'meadow'); assert.equal(settingFor(undefined, ['Qwx']), 'city');
+  assert.equal(build(lake).spec.setting, 'sea'); assert.ok(build(lake).spec.entities.every(e => e.kind));
+});
+
+test('common slips are fixed without another draft, and a runaway gets a ceiling only on the last try', () => {
+  const slip = { ...structuredClone(lake), parameters: [...lake.parameters, { id: 'fish', name: 'Fish', min: 100, max: 500, start: 300 }], events: [{ name: 'Storm', at: 5, entity: 'price', formula: '0' }] }, fixed = settle(slip);
+  assert.equal(fixed.design.entities[0].start, 'fish_start'); assert.equal(fixed.universe.spec.events.length, 0); assert.ok(fixed.universe.run({ values: { fish_start: 200 } }).entities.fish[0] === 200);
+  const wild = { engine: 'system', title: 'Boom', parameters: [{ id: 'speed', name: 'Speed', min: 1, max: 2, start: 1 }], entities: [{ id: 'mice', name: 'Mice', look: 'mouse', start: '10', rule: 'speed*mice*mice*0.003' }], meters: [], time: { unit: 'days', length: 50, smooth: true } };
+  assert.throws(() => settle(wild), BadUniverse); const calm = settle(wild, { last: true }); assert.ok(calm.universe.run().entities.mice.at(-1) <= 210); assert.match(calm.universe.spec.assumptions[0], /can't go past 200/);
+});

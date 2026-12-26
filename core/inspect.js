@@ -1,7 +1,7 @@
 // Plays with a universe before the student does. Fixes what code can fix, finds what's worth discovering, sets goals
 // that can really be reached, and turns it all into facts. Nothing here is written by an AI.
 import { build } from './universe.js';
-import { BadUniverse, clamp, ENDLESS, nice, rng, withUnit } from './util.js';
+import { BadUniverse, clamp, ENDLESS, id, nice, rng, withUnit } from './util.js';
 
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 const turns = a => { let n = 0, way = 0; for (let i = 1; i < a.length; i++) { const d = Math.sign(a[i] - a[i - 1]); if (d && way && d !== way) n++; if (d) way = d; } return n; };
@@ -16,11 +16,26 @@ function watching(universe, first) {
 }
 const read = (run, w) => reading(run[w.from][w.id], w.swings);
 
-/** Make a design safe to play with. Returns the working universe and what was changed. */
-export function settle(design, { lenient = true } = {}) {
-  const d = structuredClone(design), fixes = [], r = rng(11); let u = build(d);
+/** Small slips an AI makes again and again, which have one sensible fix. Doing it here is quicker and surer than asking for another draft. */
+function untangle(d, fixes) {
+  if (d.engine !== 'system') return; const things = d.entities ?? [], taken = new Set(things.map(e => id(e.id || e.name)));
+  // A slider and an amount with one name: the slider becomes where that amount starts.
+  for (const p of d.parameters ?? []) { const same = id(p.id || p.name), e = things.find(x => id(x.id || x.name) === same); if (!e) continue; p.id = `${same.slice(0, 18)}_start`; p.name = `${p.name || e.name} at the start`; e.start = p.id; fixes.push(`Made "${p.name}" its own slider`); }
+  for (const p of d.parameters ?? []) taken.add(id(p.id || p.name));
+  for (const m of d.meters ?? []) { const same = id(m.id || m.name); if (taken.has(same)) m.id = `${same.slice(0, 18)}_shown`; taken.add(id(m.id || m.name)); }
+  const events = (d.events ?? []).filter(e => things.some(x => id(x.id || x.name) === id(e.entity))); if (events.length < (d.events ?? []).length) { d.events = events; fixes.push('Left out an event that changed nothing on screen'); }
+}
+/** The last resort for an amount that never stops growing: a ceiling, and an honest note about it. */
+function ceiling(d, error, fixes) {
+  const name = error.problems.map(p => /^"([^"]+)" runs away/.exec(p)?.[1]).find(Boolean), e = (d.entities ?? []).find(x => id(x.id || x.name) === name); if (d.engine !== 'system' || !e || e.capped) return false;
+  const start = Math.abs(build(d).entities_at_start?.[name] ?? 0), top = Number((Math.max(1, start) * 20).toPrecision(2)); e.rule = `(${e.rule})*(1-${name}/${top})`; e.capped = true;
+  d.assumptions = [`${e.name} can't go past ${nice(top)} here. In real life something else would stop it.`, ...(d.assumptions ?? [])].slice(0, 4); fixes.push(`Gave "${e.name}" a ceiling`); return true;
+}
+/** Make a design safe to play with. Returns the working universe and what was changed. `last` means there won't be another draft. */
+export function settle(design, { lenient = true, last = false } = {}) {
+  const d = structuredClone(design), fixes = [], r = rng(11); untangle(d, fixes); let u = build(d);
   const fails = values => { try { u.run({ values }); return false; } catch (e) { if (e instanceof BadUniverse) return e; throw e; } }, own = d.parameters ?? [];
-  const broken = fails({}); if (broken) throw broken;
+  let broken = fails({}); while (broken && last && ceiling(d, broken, fixes)) { u = build(d); broken = fails({}); } if (broken) throw broken;
   // If some slider positions make the numbers explode, pull the ends in until nothing does.
   for (let go = 0; ; go++) {
     const corners = Array.from({ length: 48 }, (_, i) => Object.fromEntries(u.spec.parameters.map((p, k) => [p.id, i < 24 ? ((i >> k % 5) & 1 ? p.max : p.min) : p.min + r() * (p.max - p.min)])));
@@ -33,7 +48,7 @@ export function settle(design, { lenient = true } = {}) {
   const first = u.run(), watch = watching(u, first), moving = Object.values({ ...first.entities, ...first.meters }).some(s => Math.max(...s) - Math.min(...s) > 1e-6 * (1 + Math.abs(s[0])));
   if (['system', 'network'].includes(u.spec.engine) && !moving) throw new BadUniverse(still(u, first));
   // Living things that vanish at the starting settings leave nothing to watch.
-  const gone = u.spec.engine === 'system' ? u.spec.entities.filter(e => ALIVE.has(e.look) && first.entities[e.id][0] > 0 && first.entities[e.id].at(-1) < 0.01 * first.entities[e.id][0]) : [];
+  const gone = u.spec.engine === 'system' && !last ? u.spec.entities.filter(e => e.alive && first.entities[e.id][0] > 0 && first.entities[e.id].at(-1) < 0.01 * first.entities[e.id][0]) : [];
   if (gone.length) throw new BadUniverse(gone.map(e => `"${e.name}" dies out at the starting settings. Its rule is "${e.rule}". Check that what it lives on makes it grow, and rebalance the numbers so everything lasts`));
   const wrong = lies(u, d.truths, first, watch); if (wrong.length) throw new BadUniverse(wrong);
   // A slider that does nothing is a lie, so it goes.
@@ -46,9 +61,8 @@ const spread = a => { const hi = Math.max(...a), lo = Math.min(...a); return (hi
 
 function sweep(u, p, watch, n = 13) {
   const runs = Array.from({ length: n }, (_, i) => { const v = p.min + ((p.max - p.min) * i) / (n - 1); return [v, u.run({ values: { [p.id]: v } })]; });
-  return watch.map(w => { const tops = runs.map(([, r]) => Math.max(...r[w.from][w.id])), lows = runs.map(([, r]) => Math.min(...r[w.from][w.id])); return { w, points: runs.map(([v, r]) => [v, read(r, w)]), shape: Math.max(spread(tops), spread(lows)), winners: runs.map(([, r]) => r.winner) }; });
+  return watch.map(w => { const tops = runs.map(([, r]) => Math.max(...r[w.from][w.id])), lows = runs.map(([, r]) => Math.min(...r[w.from][w.id])); return { w, points: runs.map(([v, r]) => [v, read(r, w)]), shape: Math.max(spread(tops), spread(lows), spread(runs.map(([, r]) => mean(r[w.from][w.id])))), winners: runs.map(([, r]) => r.winner) }; });
 }
-const ALIVE = new Set(['plant', 'animal', 'person', 'crowd', 'cell']);
 /** Say exactly why a universe stands still, so the repair isn't a guess. */
 function still(u, run) {
   const start = u.spec.entities.map(e => `${e.id}=${nice(run.entities[e.id][0])}`).join(', '); if (u.spec.engine === 'system') return `Nothing changes when it runs. At the start (${start}) every rule gives 0. Change the start values or rules so that something happens`;
