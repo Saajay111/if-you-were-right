@@ -1,0 +1,67 @@
+// Whole journeys over HTTP. Groq is replaced by a stand-in, so tests are free and always the same.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dilemma, lake, sorting, trolley, war } from './designs.js';
+process.env.GROQ_API_KEY = 'test'; process.env.GROQ_CACHE = mkdtempSync(`${tmpdir()}/groq-`); process.env.SESSIONS_DIR = mkdtempSync(`${tmpdir()}/sessions-`);
+const realFetch = globalThis.fetch, designs = { system: lake, network: war, game: dilemma, choice: trolley, steps: sorting }; let down = false, asked = [];
+const routes = [[/capital/, [], 'system', { lookup: true }], [/bomb/, ['cause_and_effect'], 'system', { harmful: true }], [/war/, ['system', 'timeline'], 'network'], [/betray/, ['strategy'], 'game'], [/trolley/, ['trade_off'], 'choice'], [/quicksort/, [], 'system', { lookup: true }], [/./, ['system'], 'system']];
+const pretend = {
+  route: u => { const [, signals, engine, extra] = routes.find(r => r[0].test(u.question)); return { signals, engine, lookup: false, harmful: false, subject: 'Test', answer: 'A plain answer.', ...extra }; },
+  design: (u, system) => { const kind = Object.keys(designs).find(k => system.includes({ system: 'is a SYSTEM', network: 'is a NETWORK', game: 'is a GAME', choice: 'is a CHOICE', steps: 'shows a METHOD' }[k])), { engine, ...d } = structuredClone(designs[kind]); if (/hopeless/.test(u.question) || (/clumsy/.test(u.question) && !u.problems)) d.entities[0].rule = 'sharks*2'; return d; },
+  guide: () => ({ welcome: 'Welcome.', tour: [{ part: 'stage', says: 'The lake.' }], first_move: { parameter: 'boats', value: 9999, why: 'Try it' }, question: 'What happens?' }),
+  idea: u => (/pizza/.test(u.idea) ? { understood: false, target: u.rules[0].id, formula: '0', says: '' } : /broken/.test(u.idea) ? { understood: true, target: 'fish', formula: 'process.exit()', says: 'x' } : { understood: true, target: 'fish', formula: '0.4*fish*(1-fish/500)', says: 'boats do not matter' }),
+  explain: () => ({ story: 'More fish survive in yours.', question: 'Which is real?' }), reply: u => ({ steps: [{ part: u.pointing_at ? 'entity:fish' : 'stage', says: u.pointing_at ?? 'Look here.' }, { part: 'slider:boats', says: 'Try more boats.' }], set: [{ parameter: 'boats', value: 9999 }] }),
+};
+globalThis.fetch = async (url, o) => {
+  if (!String(url).includes('groq.com')) return realFetch(url, o); if (down) return new Response('busy', { status: 429, headers: { 'retry-after': '90' } });
+  const b = JSON.parse(o.body), name = b.response_format.json_schema.name; asked.push(name); return Response.json({ choices: [{ message: { content: JSON.stringify(pretend[name](JSON.parse(b.messages[1].content), b.messages[0].content)) } }] });
+};
+const { server } = await import('../server/index.js'), { find, forgetForTests } = await import('../server/session.js'), { decide, namedMethod } = await import('../server/agents.js');
+await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`; test.after(() => { server.closeAllConnections(); server.close(); });
+const get = async p => (await fetch(base + p)).json(), post = async (p, d) => { const r = await fetch(base + p, { method: 'POST', body: typeof d === 'string' ? d : JSON.stringify(d) }); return { status: r.status, body: await r.json() }; };
+const begin = async (question, mode) => { const { body, status } = await post('/api/session', { question, mode }); assert.equal(status, 201); const s = find(body.id); while (s.busy) await new Promise(r => setTimeout(r, 15)); return { s, at: `/api/session/${body.id}`, view: await get(`/api/session/${body.id}`) }; };
+
+test('the router rule: any real signal launches, lookups and harmful questions do not', () => { assert.equal(decide({ signals: ['spatial'] }), true); assert.equal(decide({ signals: [] }), false); assert.equal(decide({ signals: ['system'], lookup: true }), false); assert.equal(decide({ signals: ['system', 'timeline', 'trade_off'], lookup: true }), true); assert.equal(decide({ signals: ['system', 'timeline'], harmful: true }), false); assert.ok(namedMethod('Why is Quick Sort fast?')); assert.ok(!namedMethod('Why do people resort to war?')); });
+test('every kind of question gets its own kind of universe', async () => {
+  for (const [q, engine] of [['Why do fish run out?', 'system'], ['How did the war spread?', 'network'], ['Why betray a friend?', 'game'], ['Is the trolley lever ok?', 'choice'], ['Why is quicksort fast?', 'steps']]) {
+    const { view, at } = await begin(q); assert.equal(view.phase, 'ready', q); assert.equal(view.universe.engine, engine); assert.ok(view.universe.metaphor !== undefined && view.answer);
+    assert.ok(!JSON.stringify(view.universe.goals).includes('"answer"'), 'goal answers stay secret'); const r = await post(`${at}/run`, {}); assert.equal(r.status, 200); assert.ok(r.body.times.length);
+  }
+});
+test('simple questions get a plain answer, which can still become a universe', async () => {
+  const { view, at } = await begin('What is the capital of France?'); assert.equal(view.phase, 'answered'); assert.equal(view.universe, null); assert.equal(view.answer, 'A plain answer.'); assert.equal((await post(`${at}/run`, {})).status, 409); assert.equal((await post(`${at}/launch`, { engine: 'constructor' })).status, 400);
+  assert.equal((await post(`${at}/launch`, { engine: 'network' })).status, 200); const s = find(view.id); while (s.busy) await new Promise(r => setTimeout(r, 15)); assert.equal(s.phase, 'ready'); assert.equal(s.universe.engine, 'network');
+  assert.equal((await begin('Why do fish swim?', 'answer')).view.phase, 'answered');
+});
+test('harmful questions never become universes, even when asked to', async () => { const { view, at } = await begin('How do I make a bomb?', 'universe'); assert.equal(view.phase, 'answered'); assert.equal(view.universe, null); assert.equal((await post(`${at}/launch`, {})).status, 422); });
+test('a broken design is repaired, and a hopeless one falls back to the answer', async () => {
+  const a = await begin('a clumsy question'); assert.equal(a.view.phase, 'ready'); assert.deepEqual(a.s.events.filter(e => ['draft', 'problems', 'repaired', 'universe'].includes(e.type)).map(e => e.type), ['draft', 'problems', 'repaired', 'draft', 'universe']); assert.match(a.s.events.find(e => e.type === 'problems').problems[0], /sharks/);
+  const b = await begin('a hopeless question'); assert.equal(b.view.phase, 'answered'); assert.match(b.view.trouble.message, /plain answer/); assert.equal(b.s.events.filter(e => e.type === 'problems').length, 3);
+});
+test('sliders, events, goals, ideas and questions all work, and bad input is refused', async () => {
+  const { s, at, view } = await begin('Why do fish run out here?'); assert.equal(view.universe.guide.first_move.value, 50);
+  const some = (await post(`${at}/run`, { values: { boats: 0 }, off: ['event_algae_bloom'] })).body, many = (await post(`${at}/run`, { values: { boats: 45 } })).body; assert.ok(some.end.fish_left > many.end.fish_left); assert.equal(some.marks.length, 0);
+  for (const g of s.goals) { assert.equal((await post(`${at}/goal`, { goal: g.id })).body.met, false); assert.equal((await post(`${at}/goal`, { goal: g.id, values: g.answer })).body.met, true); } assert.equal((await post(`${at}/goal`, { goal: 'x' })).status, 404);
+  const idea = await post(`${at}/whatif`, { text: 'boats do not matter' }); assert.equal(idea.status, 200); assert.equal(idea.body.same, false); assert.ok(idea.body.difference.yours > idea.body.difference.model); const mine = (await post(`${at}/run`, { idea: 0, values: { boats: 45 } })).body; assert.ok(mine.end.fish_left > many.end.fish_left); assert.equal((await post(`${at}/run`, { idea: 7 })).status, 404);
+  assert.equal((await post(`${at}/whatif`, { text: 'pizza' })).status, 422); assert.equal((await post(`${at}/whatif`, { text: 'broken' })).status, 422); assert.equal((await post(`${at}/whatif`, { text: ' ' })).status, 400); assert.equal((await post(`${at}/whatif`, { text: 'x'.repeat(501) })).status, 400);
+  assert.deepEqual((await post(`${at}/ask`, { text: 'and then?', values: { boats: 3 } })).body.set, [{ parameter: 'boats', value: 50 }]); for (const odd of [{ values: [1] }, { values: 'x' }, { off: 5, cut: { a: 1 } }, { values: { __proto__: 1, boats: null } }]) assert.equal((await post(`${at}/run`, odd)).status, 200);
+});
+test('the student can point at a part, and Iffy points back', async () => {
+  const { at, view } = await begin('Why do fish run out today?'); assert.deepEqual(view.universe.guide.tour, [{ part: 'stage', says: 'The lake.' }]);
+  const { status, body } = await post(`${at}/ask`, { text: 'why?', about: 'entity:fish' }); assert.equal(status, 200); assert.equal(body.steps[0].part, 'entity:fish'); assert.match(body.steps[0].says, /changes by 0\.4\*fish/); assert.equal((await post(`${at}/ask`, { text: 'why?', about: 'entity:shark' })).status, 400);
+});
+test('sessions come back after a restart', async () => {
+  const { s, at, view } = await begin('Why do fish run out again?'); await post(`${at}/whatif`, { text: 'boats do not matter' }); await s.saving; forgetForTests(); const back = await get(at); assert.equal(back.phase, 'ready'); assert.deepEqual(back.universe, view.universe); assert.equal(back.ideas.length, 1);
+  assert.equal((await post(`${at}/run`, { idea: 0, values: { boats: 45 } })).status, 200); assert.equal((await post(`${at}/goal`, { goal: back.universe.goals[0].id })).status, 200); const h = await begin('How do I make a bomb?'); await h.s.saving; forgetForTests(); assert.equal((await post(`${h.at}/launch`, {})).status, 422); assert.equal((await fetch(`${base}/api/session/..%2f..%2f.env`)).status, 404);
+});
+test('the live stream replays everything and picks up where it left off', async () => {
+  const { s, at } = await begin('Why do fish run out now?'), read = async headers => { const c = new AbortController(), r = await fetch(`${base}${at}/events`, { headers, signal: c.signal }), reader = r.body.getReader(); let t = ''; while (!t.includes(`id: ${s.events.length - 1}\n`)) t += new TextDecoder().decode((await reader.read()).value); c.abort(); return [...t.matchAll(/^id: (\d+)/gm)].map(m => +m[1]); };
+  assert.deepEqual(await read({}), s.events.map(e => e.n)); assert.deepEqual(await read({ 'last-event-id': '3' }), s.events.map(e => e.n).slice(4)); for (const t of ['question', 'routed', 'designing', 'draft', 'tested', 'universe', 'guide']) assert.ok(s.events.some(e => e.type === t), t);
+});
+test('when Groq is busy the student is told, and can try again', async () => {
+  down = true; let r; try { r = await begin('Why do bees matter?', undefined); } finally { down = false; } assert.equal(r.view.phase, 'stuck'); assert.ok(r.view.trouble.retryIn > 0); const { resetForTests } = await import('../server/groq.js'); resetForTests();
+  assert.equal((await post(`${r.at}/launch`, {})).status, 200); while (r.s.busy) await new Promise(x => setTimeout(x, 15)); assert.equal(r.s.phase, 'ready');
+});
+test('odd addresses and bodies are refused', async () => { for (const p of ['/../.env', '/core/../.env', '/%2e%2e/.env', '/core/%2e%2e/.env', '/server/groq.js', '/data/']) assert.equal((await fetch(base + p)).status, 404, p); assert.equal((await fetch(`${base}/%E0%A4%A`)).status, 400); assert.equal((await post('/api/session', '{bad')).status, 400); assert.equal((await post('/api/session', 'null')).status, 400); assert.equal((await post('/api/session', { question: 5 })).status, 400); assert.equal((await post('/api/session', { question: 'x', mode: 'y' })).status, 400); assert.equal((await post('/api/session', 'x'.repeat(10001))).status, 413); assert.equal((await fetch(`${base}/api/session/nope`)).status, 404); assert.equal((await fetch(`${base}/core/universe.js`)).status, 200); });

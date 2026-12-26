@@ -1,11 +1,15 @@
 {
-  "name": "strange-worlds",
-  "version": "0.1.0",
+  "name": "if-you-were-right",
+  "version": "0.2.0",
+  "description": "Ask about anything complicated and get a small universe you can play with.",
   "private": true,
   "type": "module",
+  "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test",
-    "evaluate": "node scripts/evaluate.js",
-    "start": "python3 -m http.server 8000"
+    "prestart": "node scripts/build-web.js",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test test/*.test.js",
+    "evaluate": "node --env-file-if-exists=.env scripts/evaluate.js",
+    "try": "node --env-file-if-exists=.env scripts/try.js"
   }
 }

@@ -1,75 +1,60 @@
-# Strange Worlds
+# If You Were Right
 
-**Anyone can get the right answer. In Strange Worlds, you have to defend it.**
+Ask about anything complicated, and get a small universe you can play with until it makes sense.
 
-Strange Worlds is a game where you figure out how an alien planet works, then defend your answer against a rival scientist. Nobody can look up the answer, because every planet is made up.
+"Why did World War 1 spread so fast?" becomes a map of alliances you can cut. "Is it ok to push one person to save five?" becomes a scale you tip with your own priorities. Simple questions, like the capital of France, just get an answer.
 
-Built for [ConstructEd 2026](https://constructed-2026.devpost.com/).
+Then comes the part that gives it its name: **say how you think it works**, and your idea becomes a rule in a second universe that runs beside the first. You see exactly where the two disagree.
 
-## The problem
+## What you see
+1. **Intro:** a storm of letters settles into our name, and someone waves.
+2. **Landing page:** what this is, with a crowd at the bottom getting their questions answered.
+3. **The product:** ask a question, and it becomes a session. Simple questions are turned away with their answer.
 
-A right answer can come from a guess, a memorized step or real understanding. Most tests can't tell which one it was.
+Iffy, the agent, follows your pointer. Right-click anything to ask about it, and Iffy flies to each part as it explains. The box at the bottom is for questions about the whole universe.
 
-## How you play
-
-1. **Land** on a planet with hidden rules.
-2. **Test:** run experiments and see what happens.
-3. **Theory:** write down the rules you think are true.
-4. **The Rival:** a scientist shows up with a different theory that also fits all your tests.
-5. **Decide:** take your one shot, or say "I can't know yet" and run another test.
-6. **Find out:** did you really know, or were you just lucky?
-
-## The three worlds
-
-| World | What you figure out | How you prove it |
-| --- | --- | --- |
-| **Physics** | How things move near a strange star | Hit a planet with one launch |
-| **Biology** | How creatures pass on traits | Breed the creature a village needs |
-| **Language** | How aliens build a sentence | Say something new to them |
-
-## What works today
-
-- [x] All three worlds, playable from start to finish
-- [x] Planet codes: the same code always makes the same planet
-- [x] Your own theory makes the predictions, so a wrong theory steers you wrong
-- [x] A verdict that separates knowing from getting lucky
-- [x] A short summary of how you worked
-- [ ] The Rival and "I can't know yet"
-- [ ] Feedback after each test
-- [ ] Real-life cases at the end of each world
-- [ ] The full visual design
-
-## Play it
-
-You need [Node](https://nodejs.org) and Python 3. There is nothing else to install.
-
+## Run it
+Needs Node 22 or newer and a Groq key. The first start installs and builds the page, which needs internet.
 ```
-npm start
+echo "GROQ_API_KEY=your-key" > .env
+npm start            # http://localhost:8000
+npm test             # free, no AI used
+npm run evaluate     # tests the router with real AI
+npm run try -- "Why do prices rise?"
 ```
-
-Then open http://localhost:8000.
 
 ## How it works
-
-Each world has a list of every law its planet could follow: 486 in physics, 288 in language and 124 in biology. After each test, the game crosses out the laws that don't fit what happened.
-
-When you take your shot, it checks whether that shot would have worked under every law still standing. If it would have failed under many of them, you were lucky.
-
-## Testing
-
 ```
-npm test
-npm run evaluate
+question → Router → plain answer
+                  → Designer → Inspector → Guide → you play
+                        ↑______ Repairer ______|
 ```
 
-So far we have tested with simulated players only, not real students. We don't yet know whether the game improves anyone's reasoning. The plan to find out is in [docs/EVALUATION.md](docs/EVALUATION.md).
+| Part | Who | Job |
+| --- | --- | --- |
+| Router | AI + code | AI lists the signals in the question (system, cause and effect, trade-off, timeline, spatial...). Code decides |
+| Designer | AI | Turns the idea into entities, rules, sliders and a metaphor |
+| Inspector | Code | Runs it hundreds of times. Rejects anything that explodes, stands still or gets cause and effect backwards. Finds tipping points and sets goals that can be reached |
+| Repairer | AI | Fixes a rejected design, using the exact problems found |
+| Guide | AI | Welcomes the student using only measured facts |
+| Idea reader | AI + code | Turns "I think..." into a rule. Code compares the two universes |
 
-## Read more
+**The AI proposes and code decides.** AI-written rules are formulas in a tiny language that can only do sums, so they can't run anything else.
 
-- [Design](docs/DESIGN.md): the full redesign, the research behind it and its weak spots
-- [Plan](docs/PLAN.md): what we're building next
-- [Adding a world](docs/ADDING_A_WORLD.md)
+## Five engines, any subject
+| Engine | For | Examples |
+| --- | --- | --- |
+| `system` | Amounts that affect each other | Ecosystems, prices, savings, falling |
+| `network` | Things that move or spread | Trade routes, wars, diseases, the internet |
+| `game` | Two sides choosing | Prisoner's dilemma, arms races |
+| `choice` | Trade-offs | Ethics, policy |
+| `steps` | Exact methods, written by hand | Sorting, searching, routes, encryption |
 
-## AI use
+## What it can't do
+- **It checks that a universe works, not that it's true.** The designer lists facts it expects, and the Inspector tests the rules against them, but both come from the AI. Every universe says what it leaves out.
+- **It hasn't been tested on real students yet.**
+- **Groq's free tier** allows 100 requests a day per model. One question uses about 3.
 
-Built with help from Claude and Claude Code. No AI model runs inside the game.
+`docs/API.md` describes the API. The page is in `web/` (React, Vite, Three.js, GSAP).
+
+**Credits:** the landing page crowd is adapted from the Reachable hero on 21st.dev, with Open Peeps drawings by Pablo Stanley (CC0). The intro and Iffy are our own. Physics-only code from before is in `archive/` on the original computer, not in git.

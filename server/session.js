@@ -1,0 +1,111 @@
+// One question's journey: routing -> answered, or routing -> building -> ready.
+// Everything that happens is an event. Events stream live to the page and are saved, so a run can be replayed.
+import { randomUUID } from 'node:crypto';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import { AIBusy } from './groq.js';
+import * as agents from './agents.js';
+import { build, ENGINES, parts } from '../core/universe.js';
+import { checkGoal, compare, describe } from '../core/inspect.js';
+import { BadUniverse } from '../core/util.js';
+
+const FOLDER = process.env.SESSIONS_DIR ? pathToFileURL(`${process.env.SESSIONS_DIR}/`) : new URL('../data/sessions/', import.meta.url);
+const sessions = new Map(), MAX_SESSIONS = 100, MAX_REPAIRS = 2;
+export class Problem extends Error { constructor(message, status = 400, retryIn) { super(message); this.status = status; this.retryIn = retryIn; } }
+const busy = e => new Problem(`The AI is catching its breath. Try again in ${e.retryIn} seconds.`, 503, e.retryIn);
+const thinking = work => work.catch(e => { if (!(e instanceof AIBusy)) throw e; console.error('AI busy:', e.message); throw busy(e); });
+const said = (t, what) => { if (typeof t !== 'string' || !t.trim()) throw new Problem(`Please type ${what}`); if (t.length > 500) throw new Problem('Please keep it under 500 characters'); return t.trim(); };
+
+export function create(question, mode = 'auto') {
+  if (!['auto', 'universe', 'answer'].includes(mode)) throw new Problem('mode must be auto, universe or answer');
+  const s = blank(randomUUID(), said(question, 'a question'), mode); keep(s); emit(s, { type: 'question', question: s.question }); void journey(s, sort); return view(s);
+}
+function blank(id, question, mode) { const s = { id, phase: 'routing', question, mode, route: null, answer: null, design: null, universe: null, goals: [], ideas: [], chat: [], attempt: 0, trouble: null, events: [], bus: new EventEmitter(), saving: Promise.resolve(), busy: false }; s.bus.setMaxListeners(20); return s; }
+function keep(s) { if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value); sessions.set(s.id, s); }
+/** Tests pretend the server was restarted. */
+export const forgetForTests = () => sessions.clear();
+/** Find a session, reading it back from disk if the server has restarted since. */
+export async function open(id) {
+  if (sessions.has(id) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id ?? '')) return find(id);
+  let events; try { events = (await readFile(new URL(`${id}.jsonl`, FOLDER), 'utf8')).trim().split('\n').map(l => JSON.parse(l)); } catch { return find(id); }
+  if (sessions.has(id)) return find(id); if (!events[0]?.question) return find(id);
+  const s = blank(id, events[0].question, 'auto'); s.events = events;
+  for (const e of events) switch (e.type) {
+    case 'phase': s.phase = e.phase; break; case 'routed': s.route = { ...e, harmful: Boolean(e.harmful) }; break; case 'answer': s.answer = e.text; break; case 'trouble': s.trouble = { message: e.message, retryIn: 0 }; break;
+    case 'universe': s.universe = e.universe; s.design = e.universe.design; s.goals = e.universe.goals; break; case 'guide': if (s.universe) s.universe.guide = e.guide; break; case 'idea': s.ideas.push(e); break; case 'reply': s.chat.push(e); break;
+  }
+  if (['routing', 'building'].includes(s.phase)) s.phase = s.route ? 'answered' : 'stuck'; // it was cut off halfway
+  keep(s); return s;
+}
+export function find(id) { const s = sessions.get(id); if (!s) throw new Problem('That session does not exist', 404); return s; }
+function emit(s, event) {
+  const e = { n: s.events.length, at: Date.now(), ...event }; s.events.push(e); s.bus.emit('event', e);
+  s.saving = s.saving.then(async () => { await mkdir(FOLDER, { recursive: true }); await appendFile(new URL(`${s.id}.jsonl`, FOLDER), `${JSON.stringify(e)}\n`); }).catch(err => console.error('Could not save event:', err.message));
+}
+const move = (s, phase) => { s.phase = phase; emit(s, { type: 'phase', phase }); };
+/** What the page may know. The answers to goals stay here. */
+export const view = s => ({ id: s.id, phase: s.phase, question: s.question, route: s.route && { launch: s.route.launch, signals: s.route.signals, engine: s.route.engine, subject: s.route.subject }, answer: s.answer, universe: s.universe, ideas: s.ideas, chat: s.chat, trouble: s.trouble });
+
+/** Runs in the background. The page follows along through events. */
+async function journey(s, work) {
+  s.busy = true; s.trouble = null;
+  try { await work(s); } catch (e) {
+    const known = e instanceof AIBusy; if (known) console.error('AI busy:', e.message); else console.error(e);
+    s.trouble = { message: known ? `The AI is catching its breath. Try again in ${e.retryIn} seconds.` : 'Something went wrong while building this.', retryIn: known ? e.retryIn : 0 }; emit(s, { type: 'trouble', ...s.trouble }); move(s, s.route ? 'answered' : 'stuck');
+  } finally { s.busy = false; }
+}
+async function sort(s) {
+  s.route = await agents.route(s.question); s.answer = s.route.answer;
+  if (!s.route.harmful && s.mode !== 'auto') s.route.launch = s.mode === 'universe';
+  const { launch, signals, engine, subject, by, cached } = s.route; emit(s, { type: 'routed', launch, signals, engine: launch ? engine : null, subject, harmful: s.route.harmful, by, cached }); emit(s, { type: 'answer', text: s.answer });
+  if (launch) await construct(s); else move(s, 'answered');
+}
+const examine = (design, options) => new Promise((done, fail) => { const w = new Worker(new URL('./inspect-worker.js', import.meta.url), { workerData: { design, options } }), late = setTimeout(() => { void w.terminate(); fail(new BadUniverse('It takes too long to run. Use fewer entities or a shorter time')); }, 20000); w.once('message', m => { clearTimeout(late); if (m.ok) done(m.ok); else fail(m.problems ? new BadUniverse(m.problems) : new Error(m.crash)); }); w.once('error', e => { clearTimeout(late); fail(e); }); });
+
+/** Design, test, repair, test again. A universe is only shown once it has passed. */
+async function construct(s) {
+  move(s, 'building'); s.attempt++; const { engine } = s.route; emit(s, { type: 'designing', engine, attempt: s.attempt });
+  let draft = await agents.design({ question: s.question, engine, attempt: s.attempt }), ready = null;
+  for (let go = 0; !ready; go++) {
+    emit(s, { type: 'draft', title: draft.design.title, metaphor: draft.design.metaphor, entities: (draft.design.entities ?? []).map(e => e.name), parameters: (draft.design.parameters ?? []).map(p => p.name), by: draft.by });
+    try { ready = await examine(draft.design, { lenient: go > 0 }); } catch (e) {
+      if (!(e instanceof BadUniverse)) throw e;
+      emit(s, { type: 'problems', problems: e.problems, repair: go + 1 });
+      if (go === MAX_REPAIRS) { emit(s, { type: 'gave-up' }); s.trouble = { message: 'I couldn’t build a universe that works for this one. Here is a plain answer instead.', retryIn: 0 }; move(s, 'answered'); return; }
+      draft = await agents.repair({ question: s.question, broken: draft.design, problems: e.problems }); emit(s, { type: 'repaired', by: draft.by });
+    }
+  }
+  s.design = ready.design; s.goals = ready.goals; emit(s, { type: 'tested', fixes: ready.fixes, discoveries: ready.discoveries.length, goals: ready.goals.length });
+  s.universe = { ...ready.spec, goals: ready.goals.map(({ answer, ...g }) => g), discoveries: ready.discoveries, design: ready.design, guide: null }; emit(s, { type: 'universe', universe: s.universe }); move(s, 'ready');
+  s.universe.guide = await agents.guide({ question: s.question, spec: ready.spec, discoveries: ready.discoveries }); emit(s, { type: 'guide', guide: s.universe.guide });
+}
+/** Open a universe for a question that only got an answer, or try again after trouble. */
+export function launch(s, engine) {
+  if (s.busy) throw new Problem('Still working on the last step', 409); if (!['answered', 'stuck'].includes(s.phase)) throw new Problem(`You can't do that right now (${s.phase})`, 409);
+  if (s.route?.harmful) throw new Problem('I can’t build a universe for that one.', 422); if (engine !== undefined && !Object.hasOwn(ENGINES, engine)) throw new Problem('There is no engine with that name');
+  if (s.route) { s.route.launch = true; if (engine) s.route.engine = engine; } else s.mode = 'universe'; void journey(s, s.route ? construct : sort); return view(s);
+}
+const playing = s => { if (s.phase !== 'ready') throw new Problem(`There is no universe to play with yet (${s.phase})`, 409); };
+const input = raw => { const names = l => (Array.isArray(l) ? l.filter(x => typeof x === 'string').slice(0, 60) : []); return { values: raw?.values && typeof raw.values === 'object' && !Array.isArray(raw.values) ? raw.values : {}, off: names(raw?.off), cut: names(raw?.cut) }; };
+const pick = (s, n) => { if (n === undefined || n === null) return build(s.design); const i = s.ideas[n]; if (!i?.design) throw new Problem('There is no idea with that number', 404); return build(i.design, { wild: true }); };
+const safely = work => { try { return work(); } catch (e) { if (e instanceof BadUniverse) throw new Problem(e.message, 422); throw e; } };
+
+export const run = (s, body) => { playing(s); return safely(() => pick(s, body.idea).run(input(body))); };
+export function tryGoal(s, body) { playing(s); const goal = s.goals.find(g => g.id === body.goal); if (!goal) throw new Problem('There is no goal with that id', 404); const result = safely(() => checkGoal(build(s.design), goal, input(body))); if (result.met) emit(s, { type: 'goal', goal: goal.id }); return result; }
+async function once(s, work) { playing(s); if (s.busy) throw new Problem('Still working on the last step', 409); s.busy = true; try { return await work(); } finally { s.busy = false; } }
+
+/** The student's idea becomes a real rule, and both universes run side by side. */
+export const whatIf = (s, text) => once(s, async () => {
+  const idea = said(text, 'your idea'), { rules } = build(s.design), read = await thinking(agents.readIdea({ idea, spec: s.universe, rules })); if (!read.understood) throw new Problem('I couldn’t turn that into a rule for this universe. Try saying what you think causes what.', 422);
+  let seen; try { seen = compare(s.design, read); } catch (e) { if (e instanceof BadUniverse) throw new Problem('I couldn’t make a working rule out of that. Can you say it another way?', 422); throw e; }
+  const talk = seen.same ? { story: 'Your universe does the same as the model, so your idea already fits.', question: null } : await agents.explainIdea({ says: read.says, before: seen.before, after: read.formula, difference: seen.text });
+  const made = { n: s.ideas.length, says: read.says, target: read.target, before: seen.before, after: read.formula, same: seen.same, difference: seen.difference ?? null, endless: Boolean(seen.endless), story: talk.story, question: talk.question, spec: seen.spec, design: seen.design }; s.ideas.push(made);
+  emit(s, { type: 'idea', ...made }); return made;
+});
+export const askMore = (s, body) => once(s, async () => {
+  const text = said(body.text, 'a question'), u = build(s.design), at = input(body), now = safely(() => describe(u, at)), { values } = u.run(at);
+  const part = body.about === undefined ? null : parts(s.universe).find(p => p.id === body.about); if (body.about !== undefined && !part) throw new Problem('There is no part with that id');
+  const got = await thinking(agents.reply({ question: s.question, text, about: part && `${part.id} = ${part.name}: ${part.facts}`, spec: s.universe, values, now, rules: u.rules, before: s.chat.slice(-3).map(c => ({ student: c.text, you: c.reply })) })); const line = { text, about: part?.id ?? null, ...got }; s.chat.push(line); emit(s, { type: 'reply', ...line }); return line;
+});
