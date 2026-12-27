@@ -118,16 +118,43 @@ function game(plan) {
   const payoffs = options.flatMap(a => options.map(b => { const p = list(plan.payoffs).find(x => book.find(x.first_picks, 'option') === a && book.find(x.second_picks, 'option') === b); if (!p) throw new BadUniverse(`There is no payoff for ${a.name} against ${b.name}. Give one row for every pair of options`); return { first_picks: a.id, second_picks: b.id, first_gets: pay(p.first_gets, a, b), second_gets: pay(p.second_gets, b, a) }; }));
   return { design: { engine: 'game', ...head(plan), unit: 'points', parameters: knobs.filter(k => used.has(k)).map(asParameter), entities: sides.map(s => ({ id: s.id, name: s.name, look: s.look })), options: options.map(o => ({ id: o.id, name: o.name })), payoffs }, fixes: [] };
 }
+// ---------------------------------------------------------------- Parts that each do a job
+export const ACTS = ['speeds_up', 'slows_down', 'more_comes_in', 'more_sent_back'];
+function machine(plan) {
+  const book = register(), made = list(plan.parts).slice(0, 9).map(p => book.add(p, 'part')).filter(Boolean), knobs = sliders(plan, book), used = new Set(), fixes = []; if (made.length < 3) throw new BadUniverse('Give at least 3 parts with different names');
+  const place = p => made.indexOf(p), links = []; let enter = book.find(plan.starts_at, 'part') ?? made[0], leave = book.find(plan.ends_at, 'part') ?? made.at(-1); if (enter === leave) leave = made.at(-1) === enter ? made[0] : made.at(-1);
+  const add = (a, b, strength) => { if (a && b && a !== b && !links.some(l => l.a === a && l.b === b)) links.push({ a, b, w: FORCE[strength] ?? 1 }); }; for (const l of list(plan.flows)) add(book.find(l.from, 'part'), book.find(l.to, 'part'), l.strength);
+  // Every part has to be on the way from where things come in to where they leave.
+  const reach = (from, k, m) => { const seen = new Set([from]); for (let grew = true; grew;) { grew = false; for (const l of links) if (seen.has(l[k]) && !seen.has(l[m])) { seen.add(l[m]); grew = true; } } return seen; };
+  for (const p of made) if (p !== enter && !reach(enter, 'a', 'b').has(p)) { const from = made[Math.max(0, place(p) - 1)]; add(from === p || from === leave ? enter : from, p, 'medium'); if (!reach(enter, 'a', 'b').has(p)) add(enter, p, 'medium'); fixes.push(`Joined "${p.name}" to the rest`); }
+  for (const p of made) if (p !== leave && !reach(leave, 'b', 'a').has(p)) { const to = made.slice(place(p) + 1).find(x => reach(leave, 'b', 'a').has(x)) ?? leave; add(p, to, 'medium'); fixes.push(`Gave "${p.name}" a way out`); }
+  // How far each part is along the way. A link to an earlier part sends things back.
+  const far = new Map([[enter, 0]]); for (let i = 0; i < made.length; i++) for (const l of links) if (far.has(l.a) && !far.has(l.b)) far.set(l.b, far.get(l.a) + 1); for (const l of links) l.back = l.a === leave || far.get(l.b) < far.get(l.a); const onward = from => { const seen = new Set([from]); for (let grew = true; grew;) { grew = false; for (const l of links) if (!l.back && seen.has(l.a) && !seen.has(l.b)) { seen.add(l.b); grew = true; } } return seen; }; for (const l of links) if (!l.back && onward(l.b).has(l.a)) l.back = true; for (const l of links) if (l.back) l.w = Math.min(l.w, 1) * 0.7;
+  const act = knobs.map(k => ({ k, does: ACTS.includes(k.does) ? k.does : 'speeds_up', p: book.find(k.part, 'part') })).map(x => (['speeds_up', 'slows_down'].includes(x.does) && !x.p ? { ...x, does: 'more_comes_in' } : x)).map(x => { if (x.does !== 'more_sent_back') return x; const l = links.find(l => l.back && l.a === x.p) ?? links.find(l => l.back); return l ? { ...x, l } : { ...x, does: x.p ? 'slows_down' : 'more_comes_in' }; });
+  // Each part can just about keep up at the start, so whatever the student changes has a visible result.
+  const share = (l, all = links.filter(x => x.a === l.a)) => l.w / (all.reduce((s, x) => s + x.w, 0) + (l.a === leave ? 1 : 0)); let load = new Map(made.map(p => [p, 0])); for (let i = 0; i < 200; i++) { const next = new Map(made.map(p => [p, p === enter ? 1 : 0])); for (const l of links) next.set(l.b, next.get(l.b) + load.get(l.a) * share(l)); load = next; }
+  const COMES = 6, spare = { slow: 1.08, medium: 1.3, fast: 2 }, turn = (k, way, top = 2.2) => { used.add(k); const mid = (k.start - k.min) / (k.max - k.min); const m = way > 0 ? Math.min(0.95 / Math.max(mid, 0.01), top / Math.max(1 - mid, 0.01)) : -Math.min(0.82 / Math.max(1 - mid, 0.01), 2.2 / Math.max(mid, 0.01)); return `*(${n4(1 - m * mid)}${m < 0 ? '-' : '+'}${n4(Math.abs(m))}*${share_(k)})`; }; // 1 where the slider starts, close to nothing at one end, a lot at the other
+  const again = k => { const mid = (k.start - k.min) / (k.max - k.min); used.add(k); return mid > 0.05 ? `*(${share_(k)}/${n4(mid)})^1.6` : `*(1+6*${share_(k)})`; }; // none sent back at zero, most of it at the top
+  const on = (does, p) => act.filter(x => x.does === does && (!p || x.p === p)).map(x => x.k), power = p => `${n4(Math.max(0.3, load.get(p)) * COMES * (spare[p.speed] ?? 1.3))}${on('speeds_up', p).map(k => turn(k, 1)).join('')}${on('slows_down', p).map(k => turn(k, -1)).join('')}`;
+  const item = words(plan.moving, 20) || 'things', back = links.some(l => l.back);
+  const design = { engine: 'machine', ...head(plan), unit: item, entities: made.map(p => ({ id: p.id, name: p.name, look: p.look, job: verbal(p.job, p.name), vital: p.needed !== false, power: power(p) })), links: links.map(l => ({ from: l.a.id, to: l.b.id, back: l.back, share: `${n4(l.w)}${act.filter(x => x.l === l).map(x => again(x.k)).join('')}` })), enter: enter.id, leave: leave.id, arrive: `${COMES}${on('more_comes_in').map(k => turn(k, 1)).join('')}`,
+    meters: [{ id: 'done', name: `Finished ${item}`, unit: item, formula: 'finished', good: 'high' }, { id: 'waiting', name: `${item} still inside`.replace(/^./, c => c.toUpperCase()), unit: item, formula: 'inside', good: 'low' }, { id: 'time_taken', name: 'Time from start to finish', unit: plan.time_unit, formula: 'trip', good: 'low' }], time: { unit: plan.time_unit, length: 40 } };
+  return { design: { ...design, parameters: knobs.filter(k => used.has(k)).map(asParameter) }, fixes, back };
+}
+const share_ = k => `(${k.id}-${n4(k.min)})/${n4(k.max - k.min)}`;
+/** "Breaks the goal into tasks." reads on from a name: Planner breaks the goal into tasks. */
+const verbal = (job, name) => { let t = words(job, 150).replace(/[.\s]+$/, ''); if (id(name) && t.toLowerCase().startsWith(name.toLowerCase())) t = t.slice(name.length).trim(); t = t.replace(/^(it|they|this|the part that|the part)\s+/i, ''); return /^[A-Z]{2}/.test(t) ? t : t.replace(/^./, c => c.toLowerCase()) || 'does its part'; };
 /** What the question says happened: which amount, and which way it went. */
 function goal(plan, book) { const on = plan.happens && book.find(plan.happens.amount, 'amount'); return on ? { on, way: turned({ effect: plan.happens.goes }) } : null; }
 /** How clearly it happens with nobody touching anything: 1 is a big change that lasts, 0 is nothing, below 0 is the opposite. */
 export function happens(design, run) { const book = register(); list(design.map?.amounts).slice(0, 7).forEach(a => book.add(a, 'amount')); const g = design.map?.plan === 'system' && goal(design.map, book), s = g && run.entities[g.on.id]; if (!s) return null; const far = g.way > 0 ? Math.max(...s) : Math.min(...s), size = Math.max(...s.map(Math.abs), 0.3 * Math.abs(num(g.on.highest, 0)), 1e-9), part = x => Math.max(-1, Math.min(1, (g.way * (x - s[0])) / (0.5 * size))); return 0.4 * part(far) + 0.6 * part(s.at(-1)); }
-const WRITE = { system, network, choice, game };
+const WRITE = { system, network, choice, game, machine };
 const turned = a => (['down', 'opposite'].includes(a.effect) ? -1 : 1);
 /** How hard a sudden event hits, in percent: down for drops, up for jumps. */
 const jolt = s => (s.then ? (s.then === 'drops' ? -1 : 1) * Math.abs(num(s.by_percent, 40)) : num(s.change_percent, 0));
 /** Turn a plan into a design the engines can run. Anything that isn't a plan is already a design. */
-export function write(plan, genes = plan.genes ?? GENES) { if (!plan.plan) return { design: plan, fixes: [] }; const { design, fixes } = WRITE[plan.plan](structuredClone(plan), genes); return { design: { ...design, map: { ...plan, genes } }, fixes }; }
+export function write(plan, genes = plan.genes) { if (!plan.plan) return { design: plan, fixes: [] }; genes = { ...GENES, ...genes }; // universes saved by older versions lack the newer genes
+  const { design, fixes } = WRITE[plan.plan](structuredClone(plan), genes); return { design: { ...design, map: { ...plan, genes } }, fixes }; }
 
 /** The student's idea is an arrow: this pushes that up, down or not at all. */
 export function redraw(design, { from, to, effect }) {

@@ -1,11 +1,11 @@
 import { rng } from '@core/util.js';
 
-/** Stardust that becomes a small theatre. It draws one still picture for each scroll position and never moves by itself.
+/** Stardust that becomes a small theatre. It draws one still picture for each moment, so the same moment always looks the same.
     Our own version of the look of "Dithered Particle Morph Preloader" by kedhareswer on 21st.dev. Units: y runs from -1 to 1, x is just as big. */
 export const HALF = 1.08, FLOOR = -0.5, SPRING = 0.26, TOP = 0.76, MOON = { x: 0, y: 0.45, r: 0.105 };
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 export const ease = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-/** Everything the scene needs to know about one scroll position, from 0 to 1. */
+/** Everything the scene needs to know about one moment, from 0 to 1. */
 export const scene = (p: number) => ({ count: clamp((p - 0.015) / 0.3), sky: 1 - ease(0.31, 0.5, p), morph: clamp((p - 0.32) / 0.27), rise: ease(0.32, 0.52, p), arch: ease(0.45, 0.62, p), title: clamp((p - 0.58) / 0.13), leave: ease(0.76, 0.82, p), zoom: Math.exp(ease(0.76, 0.96, p) * 3.35), open: ease(0.83, 0.93, p) });
 
 const DUST = { ring: 1500, core: 1500 };

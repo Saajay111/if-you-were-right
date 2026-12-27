@@ -2,7 +2,7 @@
 // An AI writes the design. This file checks it, makes it runnable, and is the only thing that says what happens in it.
 import { compile, TAKEN } from './formula.js';
 import { settingFor } from './settings.js';
-import { directions } from './scene.js';
+import { blueprint, recast } from './build.js';
 import { dress, thing } from './things.js';
 import { BadUniverse, clamp, id, unit, words } from './util.js';
 import * as system from './engines/system.js';
@@ -10,8 +10,9 @@ import * as network from './engines/network.js';
 import * as game from './engines/game.js';
 import * as choice from './engines/choice.js';
 import * as steps from './engines/steps.js';
+import * as machine from './engines/machine.js';
 
-export const ENGINES = { system, network, game, choice, steps };
+export const ENGINES = { system, network, game, choice, steps, machine };
 export const GOOD = ['high', 'low', 'steady', 'none'];
 /** What the designer says something looks like, in plain words. `dress` turns it into a picture. */
 export const look = l => words(l, 40);
@@ -53,14 +54,15 @@ export function build(design, { wild = false } = {}) {
 }
 /** Choose the pictures and the place. None of this changes what happens, only how it looks. */
 function picture(spec, design) {
-  const used = new Set(), seed = [...spec.title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7), entities = dress(spec.entities, used, { network: 'building', game: 'person' }[spec.engine], seed), small = (list, least) => list?.map(x => ({ ...x, look: thing('', x.name, used, least) ?? undefined }));
+  const used = new Set(), seed = [...spec.title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7), entities = dress(spec.entities, used, { network: 'building', game: 'person', machine: 'machine' }[spec.engine], seed), small = (list, least) => list?.map(x => ({ ...x, look: thing('', x.name, used, least) ?? undefined }));
   const parameters = small(spec.parameters, 0.6);
-  return { ...spec, entities, ...(design.scene && { scene: directions(design.scene, { entities, parameters }, new Set(used)) }), setting: settingFor(design.setting, [spec.title, entities.map(e => e.name).join(' '), spec.metaphor, spec.parameters.map(p => p.name).join(' ')], { game: 'court', choice: 'court', steps: 'computer', network: 'map' }[spec.engine]), icon: thing('', spec.title, new Set(), 0.7) ?? entities[0]?.look, parameters, ...(spec.options && { options: small(spec.options, 0.45) }), ...(spec.concerns && { concerns: small(spec.concerns, 0.45) }), ...(spec.moves && { cargo: thing('', spec.unit, used, 0.7) ?? thing('', spec.title, used, 0.7) }) };
+  const more = { ...(spec.options && { options: small(spec.options, 0.45) }), ...(spec.concerns && { concerns: small(spec.concerns, 0.45) }) };
+  return recast({ ...spec, entities, ...more, ...(design.scene && { scene: blueprint(design.scene, { ...spec, ...more, entities, parameters }, new Set(used)) }), setting: settingFor(design.setting, [spec.title, entities.map(e => e.name).join(' '), spec.metaphor, spec.parameters.map(p => p.name).join(' ')], { game: 'court', choice: 'court', steps: 'computer', network: 'map', machine: 'factory' }[spec.engine]), icon: thing('', spec.title, new Set(), 0.7) ?? entities[0]?.look, parameters, ...(spec.moves && { cargo: thing('', spec.unit, used, 0.7) ?? thing('', spec.title, used, 0.7) }) });
 }
 /** Everything on screen that can be pointed at, asked about or explained, with the facts behind it. */
 export function parts(spec) {
   const list = [{ id: 'stage', name: 'The whole picture', facts: `${spec.metaphor} Leaves out: ${spec.assumptions.join(' ')}` }], add = (kind, items, facts) => { for (const x of items ?? []) list.push({ id: `${kind}:${x.id}`, name: x.name, facts: facts(x) }); };
-  add('entity', spec.entities, e => (e.says ? `Starts at ${e.start}. ${e.says}` : e.rule ? `Starts at ${e.start}. Each ${spec.time.unit.replace(/s$/, '')} it changes by ${e.rule}` : spec.engine === 'network' ? `Starts at ${e.start} of ${spec.limit}. Linked from: ${spec.links.filter(l => l.to === e.id).map(l => l.from).join(', ') || 'nothing'}. Linked to: ${spec.links.filter(l => l.from === e.id).map(l => l.to).join(', ') || 'nothing'}` : 'One of the things being compared'));
+  add('entity', spec.entities, e => (spec.engine === 'machine' ? `Its job: it ${e.says}. Gets ${spec.unit} from: ${spec.links.filter(l => l.to === e.id).map(l => l.from).join(', ') || 'outside'}. Passes them to: ${spec.links.filter(l => l.from === e.id).map(l => l.to).join(', ') || 'outside'}. ${e.vital ? 'Nothing gets past without it' : 'Work goes on without it, but worse'}` : e.says ? `Starts at ${e.start}. ${e.says}` : e.rule ? `Starts at ${e.start}. Each ${spec.time.unit.replace(/s$/, '')} it changes by ${e.rule}` : spec.engine === 'network' ? `Starts at ${e.start} of ${spec.limit}. Linked from: ${spec.links.filter(l => l.to === e.id).map(l => l.from).join(', ') || 'nothing'}. Linked to: ${spec.links.filter(l => l.from === e.id).map(l => l.to).join(', ') || 'nothing'}` : 'One of the things being compared'));
   add('slider', spec.parameters, p => `A slider from ${p.min} to ${p.max} ${p.unit}`); add('meter', spec.meters, m => (m.formula ? `Measured as ${m.formula}` : 'A result')); add('event', spec.events, e => `Happens at ${e.at}: ${e.entity} becomes ${e.formula}`);
   add('link', (spec.links ?? []).map(l => ({ ...l, name: `${spec.entities.find(e => e.id === l.from).name} to ${spec.entities.find(e => e.id === l.to).name}` })), l => `Strength ${l.strength}${spec.flow ? `. Carries ${spec.flow}` : ''}`);
   add('concern', spec.concerns, c => spec.effects.filter(e => e.concern === c.id).map(e => `${e.option}: ${e.formula}`).join('; '));

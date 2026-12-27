@@ -38,7 +38,7 @@ export const useApp = create<State>((set, get) => {
     async function drain() {
       going = true;
       while (queue.length && still(id)) {
-        const e = queue.shift(); set({ feed: [...get().feed, e] }); await nap(({ routed: 1100, draft: 1500, checked: 1400, problems: 1500, repaired: 500, tested: 700 } as any)[e.type] ?? 0); if (!still(id)) break;
+        const e = queue.shift(); set({ feed: [...get().feed, e] }); await nap(({ routed: 1100, draft: 1500, checked: 1400, problems: 1500, repaired: 500, tested: 700, staged: 2200 } as any)[e.type] ?? 0); if (!still(id)) break;
         if (e.type === 'phase' && ['ready', 'answered', 'stuck'].includes(e.phase)) await arrive(id);
         if (e.type === 'guide') { es.close(); if (get().u) { const v = get().view; set({ view: { ...v, universe: { ...v.universe, guide: e.guide } } }); greet(e.guide); } }
       }
@@ -57,7 +57,9 @@ export const useApp = create<State>((set, get) => {
     set({ view: v, u, run, base: run, values, story: tell(u, run), step: null, mood: 'idle', thinking: false, ghost: null, off: [], cut: [], found: [], refused: null });
   }
   const lines = (from = 0): Say[] => { const why = get().view.universe.guide?.why ?? {}; return get().story.slice(from).map((s, i) => ({ part: s.parts[0], says: s.says, why: why[s.id], step: from + i })); };
-  const greet = (g: any) => get().say([...(g.welcome ? [{ part: 'stage', says: g.welcome }] : []), ...lines(), ...(g.first_move ? [{ part: `slider:${g.first_move.parameter}`, says: `Your turn. ${g.first_move.why}` }] : [])]);
+  const greet = (g: any) => get().say([...(hello(g) ? [{ part: 'stage', says: hello(g) }] : []), ...lines(), ...(g.first_move ? [{ part: `slider:${g.first_move.parameter}`, says: `Your turn. ${g.first_move.why}` }] : [])]);
+  /** Iffy opens by saying what it built and why it has that shape. */
+  const hello = (g: any): string => get().u.spec.scene?.what || g.welcome;
   /** Shows a line. If it explains a step, the run plays through exactly the moments that step is about. */
   let ride: gsap.core.Tween | null = null;
   const show = (i: number) => {

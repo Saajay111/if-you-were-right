@@ -34,7 +34,7 @@ Every engine has `engine, title, metaphor, assumptions, parameters, entities, me
 - **parameters** (sliders): `{ id, name, unit, min, max, start, step }`
 - **entities** (things on screen): `{ id, name, look }`, plus what the engine adds. `look` is a picture in `core/things.json`, served at `/things/<look>.svg`. The designer writes any everyday words ("cargo ship") and `dress` in `core/things.js` finds the picture. `kind` says what sort of thing it is, and `alive` ones are expected to survive
 - **setting**: where it takes place, one of `SETTINGS` in `core/settings.js`. **icon**: a picture for the whole universe. Sliders, options and concerns have a `look` too when one fits
-- **scene**: the set designer's directions, once checked: `{ layout, order, parts: { id: { how, beside } }, moves }`. `compose(u, run)` in `core/scene.js` turns it into places, roads and controls, and works everything out itself when there is no `scene`. `cast(spec)` does the same for `game` and `choice`
+- **scene**: the builder's blueprint, once checked: `{ what, structures: [{ kind, centre, holds, x, z, size }], pieces: { id: { how, means, object } }, props, moves }`. `compose(u, run)` in `core/build.js` turns it into structures, seats, roads and scenery, and invents a build when there is no `scene`
 - **meters** (results): `{ id, name, unit, good }` with good = high, low, steady or none
 - **discoveries**: `{ kind, parameter, watch, at?, text }`. Hide the text until the student gets there, since these are the spoilers
 - **goals**: `{ id, text, tests }`
@@ -46,6 +46,7 @@ Every engine has `engine, title, metaphor, assumptions, parameters, entities, me
 | `system` | `entities[].start/rule/unit`, `events` | |
 | `network` | `entities[].x/y` (0 to 100), `links`, `limit`, `moves`, `flow`, `change` | `links`: flow on each link over time |
 | `game` | `options`, `payoffs` | `table` (stable and best squares), `trap`, `tournament`. Entity keys are `side.option`, in % |
+| `machine` | `links`, `enter`, `leave`, `arrive` | `work`, `busy`, `gone`, `entered`. `off` can name parts to take away |
 | `choice` | `concerns`, `effects` | `winner`, `parts` |
 | `steps` | `method`, `compare_with`, `message`, `links` | `steps`, `result`, `rival: { method, steps, result }` |
 
@@ -66,7 +67,7 @@ Each has `n`, `at` and `type`.
 | `problems` | `problems, repair` | The universe cracking |
 | `repaired` | | It mending |
 | `tested` | `fixes, bred: { tried, passed }, discoveries, goals` | |
-| `staged` | `layout, parts, by` | Iffy has designed the scene. Missing if the AI was busy |
+| `staged` | `what, structures, by` | Iffy has decided what to build. Missing if the AI was busy |
 | `universe` | `universe` | The big reveal |
 | `guide` | `guide` | |
 | `goal` | `goal` | |

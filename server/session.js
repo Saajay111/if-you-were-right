@@ -68,10 +68,10 @@ const examine = (design, options) => new Promise((done, fail) => { const w = new
 /** Design, test, repair, test again. A universe is only shown once it has passed. */
 async function construct(s) {
   move(s, 'building'); s.attempt++; const { engine } = s.route; emit(s, { type: 'designing', engine, attempt: s.attempt });
-  let draft = await agents.design({ question: s.question, engine, attempt: s.attempt }), ready = null; const staging = agents.stage({ question: s.question, plan: draft.design }); // while the model is tested, its scene is designed
-  const names = d => (d.amounts ?? d.places ?? d.sides ?? (d.plan === 'choice' ? d.options : d.entities) ?? []).map(e => e.name);
+  let draft = await agents.design({ question: s.question, engine, attempt: s.attempt }), ready = null; const staging = agents.blueprint({ question: s.question, plan: draft.design }); // while the model is tested, Iffy decides what to build
+  const names = d => (d.amounts ?? d.places ?? d.parts ?? d.sides ?? (d.plan === 'choice' ? d.options : d.entities) ?? []).map(e => e.name);
   for (let go = 0; !ready; go++) {
-    emit(s, { type: 'draft', title: draft.design.title, metaphor: draft.design.metaphor, entities: names(draft.design), parameters: (draft.design.sliders ?? draft.design.parameters ?? []).map(p => p.name), arrows: (draft.design.arrows ?? []).map(({ from, to, effect }) => ({ from, to, effect: ['down', 'opposite'].includes(effect) ? 'down' : 'up' })), by: draft.by });
+    emit(s, { type: 'draft', title: draft.design.title, metaphor: draft.design.metaphor, entities: names(draft.design), parameters: (draft.design.sliders ?? draft.design.parameters ?? []).map(p => p.name), arrows: (draft.design.arrows ?? draft.design.flows ?? []).map(({ from, to, effect }) => ({ from, to, effect: ['down', 'opposite'].includes(effect) ? 'down' : 'up' })), by: draft.by });
     if (!go) { const facts = await agents.check({ question: s.question, plan: draft.design, by: draft.by }); if (facts) emit(s, { type: 'checked', ...facts }); }
     try { ready = await examine(draft.design, { lenient: go > 0, last: go === MAX_REPAIRS }); } catch (e) {
       if (!(e instanceof BadUniverse)) throw e;
@@ -81,7 +81,7 @@ async function construct(s) {
     }
   }
   emit(s, { type: 'tested', fixes: ready.fixes, bred: ready.bred ?? null, discoveries: ready.discoveries.length, goals: ready.goals.length });
-  const set = await staging; if (set) { ready.design = { ...ready.design, scene: set.scene }; ready.spec = build(ready.design).spec; emit(s, { type: 'staged', layout: set.scene.layout, parts: set.scene.parts.length, by: set.by }); }
+  const set = await staging; if (set) { ready.design = { ...ready.design, scene: set.scene }; ready.spec = build(ready.design).spec; emit(s, { type: 'staged', what: set.scene.what, structures: (ready.spec.scene?.structures ?? []).map(x => x.kind), by: set.by }); }
   s.design = ready.design; s.goals = ready.goals;
   s.universe = { ...ready.spec, goals: ready.goals.map(({ answer, ...g }) => g), discoveries: ready.discoveries, design: ready.design, guide: null }; emit(s, { type: 'universe', universe: s.universe }); move(s, 'ready');
   s.universe.guide = await agents.guide({ question: s.question, spec: ready.spec, steps: tell(build(ready.design)), discoveries: ready.discoveries }); emit(s, { type: 'guide', guide: s.universe.guide });

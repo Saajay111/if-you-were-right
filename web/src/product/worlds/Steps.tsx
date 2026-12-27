@@ -3,9 +3,17 @@ import { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { clock, useClock } from '../clock';
 import { tint } from '../store';
-import { arc, layout } from './Network';
 import { One, Pipe, point, solid, Tag } from './bits';
 
+const X = 13, Z = 7.6;
+/** Stretch the places to fill the board, however tightly the designer packed them. */
+function layout(entities: any[]) { const xs = entities.map(e => e.x), ys = entities.map(e => e.y), fit = (v: number, a: number[], s: number) => { const lo = Math.min(...a), hi = Math.max(...a); return hi - lo < 1 ? 0 : ((v - lo) / (hi - lo) - 0.5) * s; }; const w = (X - 2) / 2, h = (Z - 1.6) / 2, at = entities.map(e => ({ x: fit(e.x, xs, X - 2), z: fit(e.y, ys, Z - 1.6) }));
+  for (let n = 0; n < 160; n++) for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) { // push apart any two that are too close, a little at a time
+    const a = at[i], b = at[j], dx = (a.x - b.x) / 2.5, dz = (a.z - b.z) / 2.15, d = Math.hypot(dx, dz); if (d >= 1) continue; const k = (1 - d) * 0.25, ux = d > 1e-3 ? dx / d : 1, uz = d > 1e-3 ? dz / d : 0;
+    a.x += ux * k * 2.5; b.x -= ux * k * 2.5; a.z += uz * k * 2.15; b.z -= uz * k * 2.15; for (const p of [a, b]) { p.x = Math.max(-w, Math.min(w, p.x)); p.z = Math.max(-h, Math.min(h, p.z)); }
+  }
+  return new Map<string, THREE.Vector3>(entities.map((e, i) => [e.id, new THREE.Vector3(at[i].x, 0, at[i].z)])); }
+function arc(a: THREE.Vector3, b: THREE.Vector3, side = 0.35, lift = 0.16) { const d = b.clone().sub(a), l = d.length(); d.normalize(); const s = new THREE.Vector3(-d.z, 0, d.x), p = a.clone().addScaledVector(d, 0.66), q = b.clone().addScaledVector(d, -0.7), m = p.clone().add(q).multiplyScalar(0.5).addScaledVector(s, side); p.y = q.y = 0.2; m.y = 0.3 + l * lift; return new THREE.QuadraticBezierCurve3(p, m, q); }
 export const say = (m: string) => m.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()).replace('Rsa', 'RSA');
 const stepOf = (list: any[], longest: number, k = clock.k) => list[Math.min(list.length - 1, Math.floor(k * longest))];
 /** Two methods race on the same problem, one step at a time. The one with fewer steps finishes first. */

@@ -5,7 +5,7 @@ import { compile } from '../core/formula.js';
 import { build, ENGINES } from '../core/universe.js';
 import { checkGoal, compare, inspect, settle } from '../core/inspect.js';
 import { write } from '../core/plan.js';
-import { compose, HOWS, LAYOUTS } from '../core/scene.js';
+import { actors, compose, HOWS, KINDS, KIT } from '../core/build.js';
 import { thing, THINGS } from '../core/things.js';
 import { settingFor } from '../core/settings.js';
 import { outcome, tell } from '../core/story.js';
@@ -59,7 +59,7 @@ test('goals can be reached, are not already done, and discoveries are true', () 
   assert.ok(inspect(lake).discoveries.length); const tip = inspect(war).discoveries.find(x => x.kind === 'tipping'); assert.ok(tip); const u = settle(war).universe, at = v => u.run({ values: { [tip.parameter]: v } }).end[tip.watch]; assert.notEqual(Math.round(at(tip.at * 0.6)), Math.round(at(tip.at * 1.6)));
 });
 test('the student\'s idea runs beside the model', () => { const c = compare(lake, { target: 'fish', formula: '0.4*fish*(1-fish/500)' }); assert.equal(c.same, false); assert.ok(c.difference.yours !== c.difference.model); assert.equal(compare(lake, { target: 'fish', formula: '(0.4*fish)*(1-fish/500)-0.01*boats*fish' }).same, true); const twice = structuredClone(lake); twice.meters.push({ ...twice.meters[0], id: 'again', name: 'Again' }); assert.equal(build(twice).spec.meters.length, build(lake).spec.meters.length); const wild = compare(lake, { target: 'fish', formula: '0.9*fish' }); assert.equal(wild.endless, true); assert.match(wild.text, /without ever stopping/); assert.ok(build(wild.design, { wild: true }).run().entities.fish.every(Number.isFinite)); assert.throws(() => compare(lake, { target: 'nope', formula: '1' }), BadUniverse); assert.throws(() => compare(lake, { target: 'fish', formula: 'alert(1)' }), BadUniverse); });
-test('sliders can\'t be pushed out of range, and runs repeat exactly', () => { const u = build(lake); assert.equal(u.run({ values: { boats: 1e9 } }).values.boats, 50); assert.equal(u.run({ values: { boats: 'lots' } }).values.boats, 10); assert.deepEqual(u.run(), u.run()); assert.equal(Object.keys(ENGINES).length, 5); });
+test('sliders can\'t be pushed out of range, and runs repeat exactly', () => { const u = build(lake); assert.equal(u.run({ values: { boats: 1e9 } }).values.boats, 50); assert.equal(u.run({ values: { boats: 'lots' } }).values.boats, 10); assert.deepEqual(u.run(), u.run()); assert.equal(Object.keys(ENGINES).length, 6); });
 test('numbers and names read well', () => { assert.equal(withUnit(1234.5, '$'), '$1,235'); assert.equal(withUnit(-5, '$'), '-$5'); assert.equal(withUnit(12.345, '%'), '12.3%'); assert.equal(nice(4.8e-285), '0'); assert.equal(nice(2.5e6), '2.5 million'); assert.equal(unit('percentage'), '%'); assert.equal(unit('arbitrary'), ''); assert.equal(words('Cooperate (share the food)', 18), 'Cooperate (share'); });
 
 test('pictures: words find the right thing, and nothing on screen repeats if it can be helped', async () => {
@@ -107,25 +107,34 @@ test('an arrow into a slider acts on what the slider changes, and a reserve that
   const end = v => build(design).run({ values: v }).entities; assert.ok(end({ strict_rules: 100 }).loans.at(-1) < end({ strict_rules: 0 }).loans.at(-1)); assert.ok(end({}).bank_cash.at(-1) > 20);
 });
 
-test('every universe gets a scene of its own, with or without stage directions', () => {
-  const plain = build(lake), run = plain.run(), a = compose(plain, run), ids = plain.spec.entities.map(e => e.id);
-  assert.deepEqual([...a.order].sort(), [...ids].sort()); assert.deepEqual(a, compose(build(lake), run), 'the same universe always gets the same scene');
-  for (const i of ids) { assert.ok(HOWS.includes(a.parts[i].how), i); assert.ok(a.parts[i].at.every(Number.isFinite)); assert.ok(a.parts[i].beside.every(l => THINGS[l])); }
-  const names = plain.spec.entities.map(e => e.name), scene = { layout: 'sides', parts: [{ name: names[1], how: 'crowd', beside: ['ship', 'zzqx vvkp'] }, { name: 'Nobody', how: 'crowd', beside: [] }, { name: names[0], how: 'explodes', beside: 'ship' }], moves: [{ from: names[0], to: 'Nobody', carries: 'fish' }, null] }, told = build({ ...lake, scene }), b = compose(told, told.run());
-  assert.deepEqual(told.spec.scene.order, [ids[1], ids[0]]); assert.deepEqual(told.spec.scene.parts[ids[1]].beside, ['ship']); assert.equal(told.spec.scene.parts[ids[0]].how, null); assert.equal(told.spec.scene.moves.length, 0); assert.equal(b.order[0], ids[1]);
-  for (const junk of [null, 7, 'x', {}, { parts: 'no', moves: 3 }, { parts: [null], moves: [undefined] }]) assert.equal(build({ ...lake, scene: junk }).spec.scene ?? null, null);
-  assert.deepEqual(told.run().entities, run.entities, 'a scene never changes what happens');
-  const other = compose(plain, run, b); assert.deepEqual(other.parts, b.parts, 'a what-if stands on the same stage'); assert.deepEqual(other.order, b.order); assert.equal(other.layout, b.layout); assert.deepEqual(other.roads.map(r => r.way), a.roads.map(r => r.way));
+test('Iffy builds something for every universe, with or without a blueprint', () => {
+  const plain = build(lake), run = plain.run(), a = compose(plain, run), ids = plain.spec.entities.map(e => e.id), names = plain.spec.entities.map(e => e.name);
+  assert.deepEqual(Object.keys(a.seats).sort(), [...ids].sort()); assert.deepEqual(a, compose(build(lake), run), 'the same universe always gets the same build');
+  const scene = { what: 'I built scales.', structures: [{ kind: 'balance', centre: null, holds: [names[1], names[0], 'Nobody', names[0]], x: 0, z: 0, size: 'large' }, { kind: 'castle in the sky', holds: names }], pieces: [{ name: names[1], how: 'crowd', means: 'Real fish.' }, { name: names[0], how: 'explodes' }, null], props: [{ object: 'ship', x: 9, z: 0, size: 'large', many: 99, arranged: 'row' }, { object: 'zzqx vvkp' }], moves: [{ from: names[0], to: 'Nobody', carries: 'fish' }, null] }, told = build({ ...lake, scene }), b = compose(told, told.run()), kept = told.spec.scene;
+  assert.equal(kept.structures.length, 1); assert.deepEqual(kept.structures[0].holds, [ids[1], ids[0]]); assert.equal(kept.pieces[ids[0]].how, null); assert.equal(kept.pieces[ids[1]].means, 'Real fish.'); assert.equal(kept.moves.length, 0); assert.ok(kept.props.length === 1 && kept.props[0].many <= 12); assert.equal(b.what, 'I built scales.'); assert.equal(b.structures[0].kind, 'balance');
+  for (const junk of [null, 7, 'x', {}, { structures: 'no' }, { structures: [null], pieces: 3 }]) { const u = build({ ...lake, scene: junk }); assert.equal(u.spec.scene ?? null, null); assert.ok(compose(u, u.run()).structures.length); }
+  assert.deepEqual(told.run().entities, run.entities, 'a build never changes what happens');
+  const other = compose(plain, run, b); assert.deepEqual(other.seats, b.seats, 'a what-if stands on the same build'); assert.deepEqual(other.pieces, b.pieces); assert.deepEqual(other.roads.map(r => r.way), a.roads.map(r => r.way));
 });
-test('nothing on a stage stands on top of anything else, whatever the layout and size', () => {
-  for (let n = 1; n <= 7; n++) for (const layout of LAYOUTS) {
-    const entities = Array.from({ length: n }, (_, i) => ({ id: `e${i}`, name: `Thing ${i}`, look: 'fish', start: '1', rule: '0' })), spec = { engine: 'system', entities, parameters: [], events: [], meters: [], title: '', time: { length: 10 }, scene: { layout, order: entities.map(e => e.id), parts: {}, moves: [] } };
-    const c = compose({ spec, pushes: () => 0 }, {}), { size } = c, at = Object.values(c.parts).map(p => p.at); assert.equal(at.length, n);
-    for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) { const d = Math.hypot(at[i][0] - at[j][0], at[i][2] - at[j][2]); assert.ok(d >= 2.6 * size - 0.35, `${layout} with ${n}: ${i} and ${j} are ${d.toFixed(2)} apart, need ${(2.6 * size).toFixed(2)}`); }
+test('every structure gives every part a place of its own, at any size', () => {
+  for (const kind of KINDS) for (let n = 1; n <= 9; n++) for (const size of ['small', 'large']) for (const mid of [false, true]) {
+    const entities = Array.from({ length: n }, (_, i) => ({ id: `e${i}`, name: `Thing ${i}`, look: 'fish', start: '1', rule: '0' })), ids = entities.map(e => e.id), centre = mid && KIT[kind].middle && n > 1 ? ids[0] : null, at = `${kind} with ${n}${centre ? ' and a centre' : ''}`;
+    const c = compose({ spec: { engine: 'system', entities, parameters: [], events: [], meters: [], title: 'T', time: { length: 10 }, scene: { what: '', structures: [{ kind, centre, holds: centre ? ids.slice(1) : ids, x: 0, z: 0, size }], pieces: {}, props: [], moves: [] } }, pushes: () => 0 }, {});
+    assert.deepEqual(Object.keys(c.seats).sort(), ids, at); const spot = i => { const q = c.seats[i], s = c.structures[q.on]; return { x: s.at[0] + q.at[0] * s.size, y: q.at[1] * s.size, z: s.at[2] + q.at[2] * s.size, r: q.s * s.size }; }, all = ids.map(spot);
+    for (const p of all) assert.ok([p.x, p.y, p.z, p.r].every(Number.isFinite) && p.y >= 0, at);
+    for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) { const a = all[i], b = all[j], d = Math.hypot(a.x - b.x, (a.y - b.y) * 1.15, a.z - b.z); assert.ok(d >= 1.0 * (a.r + b.r), `${at}: ${i} and ${j} are ${d.toFixed(2)} apart, sizes ${a.r.toFixed(2)} and ${b.r.toFixed(2)}`); }
+    for (let i = 0; i < c.structures.length; i++) for (let j = 0; j < i; j++) { const a = c.structures[i], b = c.structures[j], ox = a.w + b.w - Math.abs(a.at[0] - b.at[0]), oz = a.d + b.d - Math.abs(a.at[2] - b.at[2]); assert.ok(ox < 0.05 || oz < 0.05, `${at}: two structures overlap`); }
   }
 });
+test('a machine passes work along, and taking a part away shows what it was for', () => {
+  const { agents } = maps, u = build(inspect(agents).design), go = o => u.run(o).meters[u.spec.meters[0].id].at(-1), usual = go({}); assert.ok(usual > 10, 'work gets finished');
+  assert.ok(go({ off: ['tools'] }) < usual * 0.1, 'nothing gets past a missing part that is needed'); const slow = go({ off: ['memory'] }); assert.ok(slow < usual * 0.95 && slow > usual * 0.2, 'without a helper it only gets slower');
+  assert.ok(go({ values: { number_of_agents: 1 } }) < usual * 0.9, 'fewer agents finish less'); assert.ok(go({ values: { mistakes: 100 } }) < usual * 0.95, 'mistakes cost time');
+  const steps = tell(u, u.run()); assert.deepEqual(steps.slice(0, 3).map(s => s.id), ['planner', 'ai_model', 'tools'], 'explained in the order things reach each part'); assert.ok(steps.some(s => s.id === 'back')); assert.match(outcome(u, u.run(), u.run({ off: ['tools'] })), /instead of/);
+  assert.equal(actors(u.spec).length, 6); assert.ok(compose(u, u.run()).roads.every(r => r.carries), 'something real travels along every arrow');
+});
 test('on a map the same thing travels everywhere, and it fits the question', () => {
-  const c = compose(build(war), build(war).run()); assert.equal(c.layout, 'map'); assert.equal(c.stuff, 'crossed-swords'); assert.ok(c.roads.every(r => r.carries === c.stuff)); assert.ok(Object.values(c.parts).every(p => p.how === 'holds'));
+  const c = compose(build(war), build(war).run()); assert.equal(c.structures[0].kind, 'islands'); assert.equal(c.stuff, 'crossed-swords'); assert.ok(c.roads.every(r => r.carries === c.stuff)); assert.ok(Object.values(c.pieces).every(p => p.how === 'holds'));
 });
 test('names are pictured by what they are about, not by how it is measured', () => {
   const pic = w => thing('', w, new Set(), 0.45); assert.equal(pic('Lifeboat Capacity'), 'life-buoy'); assert.equal(pic('Hull Integrity'), 'ship'); assert.match(pic('Crew Efficiency'), /captain-hat|ship-wheel/); assert.ok(pic('Efficiency'), 'a measure alone still gets a picture');
@@ -149,4 +158,9 @@ test('things that are normally absent appear when something causes them', () => 
     arrows: [arrow('Iceberg size', 'Hole in the hull'), arrow('Hole in the hull', 'Water in hull'), arrow('Water in hull', 'Crew speed', 'opposite'), arrow('Crew speed', 'People safe', 'same', 'medium'), arrow('Crew training', 'Crew speed', 'same', 'weak'), arrow('Water in hull', 'People safe', 'opposite')], shocks: [{ name: 'Collision', at_percent: 20, amount: 'Hole in the hull', then: 'jumps', by_percent: 40 }] };
   const u = build(inspect(ship).design), s = u.run().entities; assert.ok(s.water_in_hull[0] < 100 && s.water_in_hull.at(-1) > 1500, `water ends at ${s.water_in_hull.at(-1)}`); assert.ok(s.people_safe.at(-1) < 1200, `safe ${s.people_safe.at(-1)}`); assert.ok(s.crew_speed.at(-1) < 60);
   assert.ok(tell(u, u.run()).some(x => /Water in hull/.test(x.says) && /Hole in the hull/.test(x.says)), 'the steps name the real cause');
+});
+
+test('an idea still works in a universe saved before the newer genes existed', () => {
+  const { design } = inspect(maps.crisis), { lean, ...older } = design.map.genes, saved = structuredClone(design); saved.map.genes = older; const a = design.arrows.find(x => design.entities.some(e => e.id === x.from));
+  const r = compare(saved, { arrow: { from: a.from, to: a.to, effect: 'nothing' } }); assert.ok(r.design.entities.length && !/NaN/.test(JSON.stringify(r.design)));
 });
