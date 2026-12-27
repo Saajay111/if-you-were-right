@@ -10,7 +10,7 @@
 | `POST /api/session/:id/launch` | `{ engine? }` | Build a universe after a plain answer, or retry after trouble |
 | `POST /api/session/:id/run` | `{ values?, off?, cut?, idea? }` | One run |
 | `POST /api/session/:id/goal` | `{ goal, values?, off?, cut? }` | `{ met, checks }` |
-| `POST /api/session/:id/whatif` | `{ text }` | The student's idea as a rule, compared with the model |
+| `POST /api/session/:id/whatif` | `{ text }` | The student's idea as a changed arrow (or rule), compared with the model |
 | `POST /api/session/:id/ask` | `{ text, about?, values?, off?, cut? }` | `{ reply, steps, set }`. `about` is a part id. Each step is `{ part, says }`, for Iffy to point at. `set` is slider moves to offer |
 | `GET /api/health` | | Whether AI is ready, and Groq usage |
 
@@ -34,6 +34,7 @@ Every engine has `engine, title, metaphor, assumptions, parameters, entities, me
 - **parameters** (sliders): `{ id, name, unit, min, max, start, step }`
 - **entities** (things on screen): `{ id, name, look }`, plus what the engine adds. `look` is a picture in `core/things.json`, served at `/things/<look>.svg`. The designer writes any everyday words ("cargo ship") and `dress` in `core/things.js` finds the picture. `kind` says what sort of thing it is, and `alive` ones are expected to survive
 - **setting**: where it takes place, one of `SETTINGS` in `core/settings.js`. **icon**: a picture for the whole universe. Sliders, options and concerns have a `look` too when one fits
+- **scene**: the set designer's directions, once checked: `{ layout, order, parts: { id: { how, beside } }, moves }`. `compose(u, run)` in `core/scene.js` turns it into places, roads and controls, and works everything out itself when there is no `scene`. `cast(spec)` does the same for `game` and `choice`
 - **meters** (results): `{ id, name, unit, good }` with good = high, low, steady or none
 - **discoveries**: `{ kind, parameter, watch, at?, text }`. Hide the text until the student gets there, since these are the spoilers
 - **goals**: `{ id, text, tests }`
@@ -60,10 +61,12 @@ Each has `n`, `at` and `type`.
 | `routed` | `launch, signals, engine, subject` | The signals lighting up |
 | `answer` | `text` | |
 | `designing` | `engine, attempt` | |
-| `draft` | `title, metaphor, entities, parameters` | Pieces appearing |
+| `draft` | `title, metaphor, entities, parameters, arrows` | Pieces appearing |
+| `checked` | `by, checked, fixed: [{ from, to, was, now }]` | A second AI turning an arrow round |
 | `problems` | `problems, repair` | The universe cracking |
 | `repaired` | | It mending |
-| `tested` | `fixes, discoveries, goals` | |
+| `tested` | `fixes, bred: { tried, passed }, discoveries, goals` | |
+| `staged` | `layout, parts, by` | Iffy has designed the scene. Missing if the AI was busy |
 | `universe` | `universe` | The big reveal |
 | `guide` | `guide` | |
 | `goal` | `goal` | |

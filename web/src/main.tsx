@@ -1,4 +1,3 @@
-import '@fontsource-variable/anybody/standard.css';
 import '@fontsource-variable/instrument-sans/standard.css';
 import '@fontsource/spline-sans-mono/400.css';
 import { createRoot } from 'react-dom/client';

@@ -7,11 +7,11 @@ Ask about anything complicated, and get a small universe you can play with until
 Then comes the part that gives it its name: **say how you think it works**, and your idea becomes a rule in a second universe that runs beside the first. You see exactly where the two disagree.
 
 ## What you see
-1. **Intro:** someone sits on a cliff above the clouds with a laptop. The camera flies into the screen, a storm of letters settles into our name, and Iffy says hello.
-2. **Landing page:** what this is, with a crowd at the bottom getting their questions answered.
+1. **Intro:** you scroll through it. Stardust fills a ring, then becomes a small theatre with Iffy on stage. Scrolling into the moon opens the landing page. Nothing moves unless you scroll.
+2. **Landing page:** what this is, with a crowd at the bottom getting their questions answered, and Iffy in the middle of everything it can do.
 3. **The product:** ask a question, and it becomes a session. Simple questions are turned away with their answer.
 
-Iffy, the agent, follows your pointer. Right-click anything to ask about it, and Iffy flies to each part as it explains. The box at the bottom is for questions about the whole universe.
+You can speak instead of typing, with the microphone button. Chrome sends the sound to Google to turn it into words. Iffy, the agent, follows your pointer. Right-click anything to ask about it, and Iffy flies to each part as it explains. The box at the bottom is for questions about the whole universe.
 
 ## Run it
 Needs Node 22 or newer and a Groq key. The first start installs and builds the page, which needs internet.
@@ -26,20 +26,23 @@ npm run try -- "Why do prices rise?"
 ## How it works
 ```
 question → Router → plain answer
-                  → Designer → Inspector → Guide → you play
-                        ↑______ Repairer ______|
+                  → Designer → Fact checker → Breeder → Inspector → Set designer → Guide → you play
+                        ↑______________ Repairer ______________|
 ```
 
 | Part | Who | Job |
 | --- | --- | --- |
 | Router | AI + code | AI lists the signals in the question (system, cause and effect, trade-off, timeline, spatial...). Code decides |
-| Designer | AI | Turns the idea into entities, rules, sliders and a metaphor |
+| Designer | AI | Draws a map: the amounts, the sliders, and arrows for what causes what. It never writes an equation |
+| Fact checker | A different AI | Answers "when this rises, what happens to that?" for every arrow, without seeing the designer's answers. Code flips the arrows it disagrees with |
+| Breeder | Code | Turns the map into equations that can't explode, makes up to 8 versions, tests each one and keeps the liveliest |
 | Inspector | Code | Runs it hundreds of times. Rejects anything that explodes, stands still or gets cause and effect backwards. Finds tipping points and sets goals that can be reached |
+| Set designer | AI + code | Decides what this one question should look like: a loop, a chain, terraces, a hub, two sides or a map, how each amount shows itself (a crowd, a tower that topples, coral that loses its colour), what stands beside it and what travels between. Code places everything so nothing overlaps, and fills in whatever the AI leaves out |
 | Repairer | AI | Fixes a rejected design, using the exact problems found |
 | Guide | AI | Welcomes the student using only measured facts |
-| Idea reader | AI + code | Turns "I think..." into a rule. Code compares the two universes |
+| Idea reader | AI + code | Turns "I think..." into one arrow that is changed or rubbed out. Code compares the two universes |
 
-**The AI proposes and code decides.** AI-written rules are formulas in a tiny language that can only do sums, so they can't run anything else.
+**The AI proposes and code decides.** Small AI models are good at saying what causes what and bad at equations, so `core/plan.js` writes the maths. Formulas run in a tiny language that can only do sums.
 
 ## Five engines, any subject
 | Engine | For | Examples |
@@ -51,10 +54,10 @@ question → Router → plain answer
 | `steps` | Exact methods, written by hand | Sorting, searching, routes, encryption |
 
 ## What it can't do
-- **It checks that a universe works, not that it's true.** The designer lists facts it expects, and the Inspector tests the rules against them, but both come from the AI. Every universe says what it leaves out.
+- **It checks that a universe works, not that it's true.** Two AIs have to agree on which way each arrow points, but both can be wrong, and the sizes of the effects are chosen by code, not measured in the real world. Every universe says what it leaves out.
 - **It hasn't been tested on real students yet.**
-- **Groq's free tier** allows 100 requests a day per model. One question uses about 3.
+- **Groq's free tier** allows 100 requests a day per model. One question uses about 5, spread over three small models.
 
 `docs/API.md` describes the API. The page is in `web/` (React, Vite, Three.js, GSAP).
 
-**Credits:** the objects are 3D versions of [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft (MIT) and of silhouettes from [Game-icons.net](https://game-icons.net) by Lorc, Delapouite and contributors ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and made solid). The landing page crowd is adapted from the Reachable hero on 21st.dev, with Open Peeps drawings by Pablo Stanley (CC0). The intro takes its mood from Prisma Hero (rahil1202, 21st.dev), but the scene, clouds and code are our own, and so is Iffy. Physics-only code from before is in `archive/` on the original computer, not in git.
+**Credits:** the objects are 3D versions of [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft (MIT) and of silhouettes from [Game-icons.net](https://game-icons.net) by Lorc, Delapouite and contributors ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and made solid). More come from [Circle Flags](https://github.com/HatScripts/circle-flags) by HatScripts (MIT), [Flat Color Icons](https://github.com/icons8/flat-color-icons) by Icons8 (MIT), [Health Icons](https://healthicons.org) (MIT) and [Kameleon](https://www.streamlinehq.com) by Streamline ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), background discs removed and made solid). The voice box is adapted from Glyph Mound Voice Input by Kedhareswer Naidu on 21st.dev. The landing page crowd is adapted from the Reachable hero on 21st.dev, with Open Peeps drawings by Pablo Stanley (CC0). The intro follows the look of Dithered Particle Morph Preloader by Kedhareswer Naidu on 21st.dev, with our own shader and colours. Iffy is ours. Physics-only code from before is in `archive/` on the original computer, not in git.

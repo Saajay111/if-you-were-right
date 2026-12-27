@@ -11,21 +11,21 @@ const PEEPS = Object.values(import.meta.glob("../assets/peeps/*.svg", { eager: t
 export type Reach = { tag: string; tc: "caution" | "route" | "plain"; signal: string; lab: string; line: string; rtag: string; rc: "caution" | "route" | "plain"; reply: string };
 
 const DATA: Reach[] = [
-  { tag: "Economics", tc: "caution", signal: "Why not just print more money?", lab: "Building", line: "Coins, shops and prices…", rtag: "Oh!", rc: "route", reply: "Prices ate all of it" },
-  { tag: "History", tc: "route", signal: "How did one shot start a world war?", lab: "Building", line: "Nine countries, eleven alliances…", rtag: "Wait", rc: "plain", reply: "So cutting one link stops it?" },
-  { tag: "Ecology", tc: "caution", signal: "What if we got rid of all the wolves?", lab: "Building", line: "A meadow, rabbits, no wolves…", rtag: "Oh no", rc: "caution", reply: "The rabbits ate everything" },
-  { tag: "Philosophy", tc: "plain", signal: "Why would two friends betray each other?", lab: "Building", line: "Two cells, two choices…", rtag: "Oh!", rc: "route", reply: "It changes if they meet again" },
+  { tag: "Economics", tc: "caution", signal: "Why not just print more money?", lab: "Building", line: "Coins, shops and prices…", rtag: "Finding", rc: "route", reply: "Prices rise and cancel it out" },
+  { tag: "History", tc: "route", signal: "How did one shot start a world war?", lab: "Building", line: "Nine countries, eleven alliances…", rtag: "Finding", rc: "plain", reply: "Cutting one alliance contains it" },
+  { tag: "Ecology", tc: "caution", signal: "What if we got rid of all the wolves?", lab: "Building", line: "A meadow, rabbits, no wolves…", rtag: "Finding", rc: "caution", reply: "Rabbits strip the meadow bare" },
+  { tag: "Philosophy", tc: "plain", signal: "Why would two friends betray each other?", lab: "Building", line: "Two cells, two choices…", rtag: "Finding", rc: "route", reply: "Trust wins if they meet again" },
 ];
 
 const CSS = `
-.rch{--ac:217,133,59;--panel:var(--card);position:relative;flex:1;min-height:0;width:100%;overflow:hidden}
+.rch{--ac:43,36,255;--panel:var(--card);position:relative;flex:1;min-height:0;width:100%;overflow:hidden}
 .rch .fx{position:absolute;z-index:3;left:0;top:0;width:100%;height:100%;pointer-events:none}
 .rch .beacon{position:absolute;z-index:5;left:50%;top:14px;width:84px;height:84px;margin-left:-42px}
 .rch .btile{width:100%;height:100%}
 .rch .compose{position:absolute;z-index:5;left:50%;top:104px;pointer-events:none}
 .rch .cen{position:absolute;left:0;top:0;transform:translateX(-50%);width:max-content}
-.rch .cbox{display:flex;align-items:center;gap:8px;height:30px;padding:0 13px 0 5px;border-radius:999px;background:rgba(255,255,255,.92);border:1px solid rgba(55,53,47,.08);box-shadow:0 14px 30px -14px rgba(40,28,10,.4);font-size:13px;white-space:nowrap;transform:scale(0);transform-origin:50% 0}
-.rch .cbox .lab{height:20px;padding:0 8px;border-radius:999px;background:#dfe3dc;color:var(--blue);font:500 11px/20px "Spline Sans Mono",ui-monospace,monospace}
+.rch .cbox{display:flex;align-items:center;gap:8px;height:30px;padding:0 13px 0 5px;border-radius:999px;background:rgba(255,255,255,.92);border:1px solid rgba(11,13,23,.08);box-shadow:0 14px 30px -14px rgba(11,13,23,.4);font-size:13px;white-space:nowrap;transform:scale(0);transform-origin:50% 0}
+.rch .cbox .lab{height:20px;padding:0 8px;border-radius:999px;background:#e4e6ff;color:var(--night);font:500 11px/20px "Spline Sans Mono",ui-monospace,monospace}
 .rch .caret{width:1.5px;height:14px;margin-left:-6px;background:rgb(var(--ac));animation:rch-blink 1s steps(1) infinite}
 @keyframes rch-blink{50%{opacity:0}}
 .rch .crowd{position:absolute;z-index:2;left:0;right:0;top:0;bottom:0;pointer-events:none}
@@ -38,13 +38,13 @@ const CSS = `
 .rch .pw.done .ok{transform:scale(1)}
 .rch .tip{position:absolute;z-index:4;left:0;top:0;pointer-events:none;will-change:transform}
 .rch .tip .cen{top:auto;bottom:0}
-.rch .tbox{position:relative;display:flex;align-items:center;gap:8px;height:36px;padding:0 13px 0 7px;border-radius:12px;background:var(--panel);border:1px solid rgba(55,53,47,.08);box-shadow:0 18px 40px -16px rgba(40,28,10,.42),0 2px 6px -2px rgba(40,28,10,.12);font-size:13px;font-weight:600;white-space:nowrap;transform:scale(0);transform-origin:50% 100%}
-.rch .tbox::after{content:"";position:absolute;left:50%;bottom:-5px;width:9px;height:9px;margin-left:-5px;background:var(--panel);border-right:1px solid rgba(55,53,47,.08);border-bottom:1px solid rgba(55,53,47,.08);transform:rotate(45deg)}
+.rch .tbox{position:relative;display:flex;align-items:center;gap:8px;height:36px;padding:0 13px 0 7px;border-radius:12px;background:var(--panel);border:1px solid rgba(11,13,23,.08);box-shadow:0 18px 40px -16px rgba(11,13,23,.42),0 2px 6px -2px rgba(11,13,23,.12);font-size:13px;font-weight:600;white-space:nowrap;transform:scale(0);transform-origin:50% 100%}
+.rch .tbox::after{content:"";position:absolute;left:50%;bottom:-5px;width:9px;height:9px;margin-left:-5px;background:var(--panel);border-right:1px solid rgba(11,13,23,.08);border-bottom:1px solid rgba(11,13,23,.08);transform:rotate(45deg)}
 .rch .tbox.reply{font-weight:500}
 .rch .tg{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:6px;font-size:12px;font-weight:500}
-.rch .tg.caution{color:#8a2413;background:#f1d6c4}
-.rch .tg.route{color:#28485c;background:#d5dcd8}
-.rch .tg.plain{color:rgb(75,74,71);background:rgb(239,239,237)}
+.rch .tg.caution{color:#17128c;background:#f3e8dd}
+.rch .tg.route{color:#1a1f3d;background:#e4e6ff}
+.rch .tg.plain{color:rgb(52,55,73);background:rgb(243,232,221)}
 @media (prefers-reduced-motion:reduce){.rch *{animation:none!important;transition:none!important}}
 `;
 
@@ -67,7 +67,7 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
     const ro = new ResizeObserver(size); ro.observe(root);
 
     /* the accent comes from the theme, so the beams match the background */
-    const AC = getComputedStyle(root).getPropertyValue("--ac").trim() || "217,133,59", COL = `rgb(${AC})`, al = (o: number) => `rgba(${AC},${o})`;
+    const AC = getComputedStyle(root).getPropertyValue("--ac").trim() || "43,36,255", COL = `rgb(${AC})`, al = (o: number) => `rgba(${AC},${o})`;
     const BY = 56, TOP = 0, K = Math.min(1.3, Math.max(0.72, H / 560));
 
     /* the crowd: people without a question yet stay faded; farther away = lighter */
@@ -127,8 +127,8 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
       p.state = "locked"; p.el.style.zIndex = 200; p.img.style.filter = "none"; p.img.style.transform = `scaleX(${p.dir}) scale(1.07)`;
     }
     const planet = (x: number, y: number, rot: number, sc: number) => {
-      g.save(); g.translate(x, y); g.rotate(rot * 0.4 - 0.35); g.scale(sc, sc); g.globalAlpha = 1; g.setLineDash([]); g.shadowColor = al(0.55); g.shadowBlur = 16; g.fillStyle = "#a8321a"; g.beginPath(); g.arc(0, 0, 11, 0, 6.2832); g.fill(); g.shadowBlur = 0;
-      g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.arc(-4, -4, 2.6, 0, 6.2832); g.fill(); g.strokeStyle = "#28485c"; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 19, 5.5, 0, -0.25, Math.PI + 0.25); g.stroke(); g.restore();
+      g.save(); g.translate(x, y); g.rotate(rot * 0.4 - 0.35); g.scale(sc, sc); g.globalAlpha = 1; g.setLineDash([]); g.shadowColor = al(0.55); g.shadowBlur = 16; g.fillStyle = "#2b24ff"; g.beginPath(); g.arc(0, 0, 11, 0, 6.2832); g.fill(); g.shadowBlur = 0;
+      g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.arc(-4, -4, 2.6, 0, 6.2832); g.fill(); g.strokeStyle = "#1a1f3d"; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 19, 5.5, 0, -0.25, Math.PI + 0.25); g.stroke(); g.restore();
     };
 
     function drawReach(s: any, a: number, now: number, hx: number, hy: number) {
@@ -196,7 +196,7 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
       if (comp) { const L = comp.d.line, n = Math.ceil(Math.min(1, (now - comp.t0) / 0.8) * L.length); if (n !== comp.n) { comp.n = n; ctxt.textContent = L.slice(0, n); } }
     }
 
-    let raf = 0;
+    let raf = 0, eye: IntersectionObserver | null = null;
     if (frozen) { /* screenshots and reduced motion: run until a universe is in the air, then hold that frame */
       let i = 0; for (; i < 1500; i++) { tick(i / 60, 1 / 60, false); if (i > 420 && S.filter((s) => s.p).length > 1 && S.some((s) => s.p && i / 60 - s.t0 > 3.32 && i / 60 - s.t0 < 3.4)) break; }
       tick(i / 60, 0, true);
@@ -204,13 +204,13 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
       animate(btile, { scale: [0, 1] }, { type: "spring", stiffness: 300, damping: 16, delay: 0.6 });
       animate(crowd, { opacity: [0, 1] }, { duration: 0.9 });
       /* frames can come slowly in a busy tab: let the clock catch up so the loop stays in real time */
-      let last = performance.now(), now = 0;
-      const loop = (ms: number) => { const dt = Math.min(0.25, Math.max(0, (ms - last) / 1000)); last = ms; now += dt; tick(now, dt, true); raf = requestAnimationFrame(loop); };
+      let last = performance.now(), now = 0, seen = true; eye = new IntersectionObserver(([e]) => { seen = e.isIntersecting; }); eye.observe(root); /* rests while it's off screen */
+      const loop = (ms: number) => { const dt = Math.min(0.25, Math.max(0, (ms - last) / 1000)); last = ms; if (seen) { now += dt; tick(now, dt, true); } raf = requestAnimationFrame(loop); };
       loop(last);
     }
 
     return () => {
-      cancelAnimationFrame(raf); ro.disconnect(); removeEventListener("pointermove", onMove);
+      cancelAnimationFrame(raf); eye?.disconnect(); ro.disconnect(); removeEventListener("pointermove", onMove);
       S.forEach((s) => s.tip.remove()); crowd.innerHTML = "";
     };
   }, [data]);

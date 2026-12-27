@@ -1,79 +1,40 @@
-import { useGSAP } from '@gsap/react';
-import gsap from 'gsap';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { IffyMark } from '../agent/IffyMark';
-import type { Cliff } from './cliff';
+import '@fontsource-variable/bodoni-moda/standard.css';
+import { useEffect, useRef } from 'react';
+import { ease, FLOOR, HALF, MOON, scene, SPRING, theatreOf, TOP } from './stage';
 
-/** Someone on a cliff with a laptop. We fly into the screen, letters storm across it, they become the name, Iffy says hello, and the site opens. */
-const LEFT = ['IF', 'WERE'], RIGHT = ['YOU', 'RIGHT'], STORM = 'WHATIFWHYHOWPRICESEMPIRESTRUSTWOLVESSECRETSMONEY';
-const TINT: Record<string, string> = { IF: '#a8321a', YOU: '#d9853b', WERE: '#28485c', RIGHT: '#a8321a' };
-/** A letter stretched to fill its slot exactly, like wooden poster type. */
-const Letter = ({ c, color }: { c: string; color: string }) => {
-  const ref = (el: SVGTextElement | null) => { if (!el) return; const fit = () => { const g = document.createElement('canvas').getContext('2d')!; g.font = '900 100px "Anybody Variable"'; const m = g.measureText(c), w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent; if (w && h) el.setAttribute('transform', `scale(${100 / w} ${100 / h}) translate(${m.actualBoundingBoxLeft} ${m.actualBoundingBoxAscent})`); }; fit(); void document.fonts.load('900 100px "Anybody Variable"').then(fit); };
-  return <svg viewBox="0 0 100 100" preserveAspectRatio="none"><text ref={ref} fill={color} style={{ font: '900 100px "Anybody Variable"' }}>{c}</text></svg>;
-};
-function Word({ w }: { w: string }) {
-  const wide = (c: string) => (c === 'I' ? 0.42 : c === 'W' ? 1.35 : 1), total = [...w].reduce((s, c) => s + wide(c), 0);
-  return <div className="row">{[...w].map((c, i) => <div className="slot" key={i} style={{ width: `${(wide(c) / total) * (100 - (w.length - 1) * 3.4)}%` }}><div className="reel">{[c, ...Array.from({ length: 5 + i }, (_, k) => STORM[(i * 7 + k * 5 + w.length) % STORM.length])].map((x, k) => <Letter key={k} c={x} color={k ? ['#12130f', '#28485c', '#d9853b', '#a8321a'][(k + i) % 4] : TINT[w]} />)}</div></div>)}</div>;
-}
-const Rule = ({ at, a, b }: { at: 'top' | 'bottom'; a: string; b: string }) => <div className="rule" style={{ [at]: '4.4vh' }}><span>{a}</span><svg preserveAspectRatio="none"><line x1="5" x2="100%" y1="5" y2="5" stroke="#12130f" strokeWidth="2.5" pathLength={1} strokeDasharray="1" /><circle cx="5" cy="5" r="5" fill="#a8321a" /></svg><span>{b}</span></div>;
-
-const PAPER = '#e1e0cc', ROWS = ['#a8321a', '#12130f', '#28485c', '#d9853b', '#12130f'], calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-export function Intro({ onOpen, onDone }: { onOpen: () => void; onDone: () => void }) {
-  const root = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), tl = useRef<gsap.core.Timeline | null>(null), left = useRef(false), fly = useRef<() => void>(() => {}), [scene, setScene] = useState(() => !calm());
-  const rows = useMemo(() => Array.from({ length: 9 }, (_, i) => Array.from({ length: 34 }, (_, k) => STORM[(i * 11 + k * 7) % STORM.length]).join('')), []);
-  const leave = () => {
-    if (left.current) return; left.current = true; tl.current?.pause();
-    if (root.current!.dataset.at === 'cliff') { onOpen(); gsap.to(root.current, { opacity: 0, duration: 0.45, onComplete: onDone }); return; }
-    gsap.timeline({ onComplete: onDone }).to('.intro .col:first-child', { xPercent: -130, duration: 0.7, ease: 'power3.in' }, 0).to('.intro .col:last-child', { xPercent: 130, duration: 0.7, ease: 'power3.in' }, 0).to('.intro .who', { scale: 0.2, yPercent: -60, opacity: 0, duration: 0.6, ease: 'back.in(1.4)' }, 0.05).to('.intro .rule, .intro .skip', { opacity: 0, duration: 0.3 }, 0).to(root.current, { clipPath: 'inset(0 0 100% 0)', duration: 0.65, ease: 'power3.inOut' }, 0.5).add(onOpen, 0.5);
-  };
-  /* the name: letters storm in, then settle like a slot machine around Iffy */
-  const poster = () => {
-    root.current!.dataset.at = 'poster';
-    const t = tl.current = gsap.timeline({ defaults: { ease: 'power3.out' } });
-    t.to('.storm div', { xPercent: i => (i % 2 ? -4 : -30), duration: 1.25, ease: 'power2.inOut' }, 0)
-      .to('.storm div', { scaleY: 0, duration: 0.36, ease: 'power3.in', stagger: { each: 0.03, from: 'edges' } }, 0.75)
-      .set('.poster', { visibility: 'visible' }, 0.95)
-      .to('.reel', { yPercent: 0, duration: 1.2, ease: 'expo.out', stagger: 0.05 }, 0.95)
-      .fromTo('.who', { scale: 0, rotation: -40 }, { scale: 1, rotation: 0, duration: 1.1, ease: 'elastic.out(1, .55)' }, 1.35)
-      .set('.rule', { visibility: 'visible' }, 1.5).from('.rule line', { strokeDashoffset: 1, duration: 0.9, ease: 'power2.inOut' }, 1.5).from('.rule span, .rule circle', { opacity: 0, duration: 0.4 }, 1.6)
-      .to('.who .i-eyes', { scaleY: 0.1, svgOrigin: '60 62', duration: 0.07, repeat: 3, yoyo: true, repeatDelay: 0.09 }, 2.45)
-      .to('.who', { rotation: 9, duration: 0.2, repeat: 5, yoyo: true, ease: 'sine.inOut' }, 2.75).to('.who .i-curl', { rotation: 16, svgOrigin: '58 33', duration: 0.2, repeat: 5, yoyo: true, ease: 'sine.inOut' }, 2.75)
-      .add(leave, 4.25);
-    gsap.to('.who .iffy-mark', { y: -14, duration: 1.2, repeat: -1, yoyo: true, ease: 'sine.inOut' });
-  };
-  useGSAP((_, safe) => {
-    gsap.set('.storm div', { xPercent: i => (i % 2 ? -34 : 0) }); gsap.set(root.current, { clipPath: 'inset(0 0 0% 0)' });
-    if (calm()) { root.current!.dataset.at = 'poster'; gsap.set('.storm', { display: 'none' }); gsap.set('.poster, .rule', { visibility: 'visible' }); const t = setTimeout(onDone, 1800); return () => clearTimeout(t); }
-    gsap.set('.reel', { yPercent: (_, el) => (-100 * (el.children.length - 1)) / el.children.length });
-    fly.current = safe!(() => poster()) as () => void;
-  }, { scope: root });
+/** The intro is a stretch of page. Where you are in it decides the picture, so it only moves when you scroll, and scrolling back rewinds it. */
+const NAME = 'IF YOU WERE RIGHT', STEPS = ['You ask a question', 'AI maps what causes what', 'Code tests every rule', 'Your universe is ready'];
+const arch = (x: number, top: number) => `M${-x} ${-FLOOR}V${-SPRING}A${x} ${top - SPRING} 0 0 1 ${x} ${-SPRING}V${-FLOOR}`;
+export function Intro({ onSkip }: { onSkip: () => void }) {
+  const root = useRef<HTMLElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (!scene) return; let c: Cliff | null = null, dead = false; const ctx = gsap.context(() => {}, root), k = { v: 0 };
-    /* draws the page exactly as the browser has it now, for the laptop to show */
-    const paint = (g: CanvasRenderingContext2D, w: number, h: number) => {
-      g.fillStyle = PAPER; g.fillRect(-w, -h, w * 3, h * 3); g.textBaseline = 'alphabetic';
-      root.current!.querySelectorAll<HTMLElement>('.storm div').forEach(el => { const s = getComputedStyle(el), r = el.getBoundingClientRect(), f = parseFloat(s.fontSize); g.font = `900 ${f}px "Anybody Variable"`; g.letterSpacing = s.letterSpacing; g.fillStyle = s.color; const m = g.measureText('H'); g.fillText(el.textContent!, r.left, r.top + (r.height + m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2); });
+    const el = root.current!, one = <T extends Element>(s: string) => el.querySelector(s) as unknown as T, art = theatreOf(canvas.current!), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const svg = one<SVGSVGElement>('.arch'), group = one<SVGGElement>('.arch g'), strokes = [...el.querySelectorAll<SVGPathElement>('.arch path')], letters = [...el.querySelectorAll<HTMLElement>('.name span span')], name = one<HTMLElement>('.name'), sub = one<HTMLElement>('.name small'), count = one<HTMLElement>('.count'), digits = one<HTMLElement>('.count b'), step = one<HTMLElement>('.count i'), hint = one<HTMLElement>('.hint'), bars = [...el.querySelectorAll<HTMLElement>('.matte')], skip = one<HTMLElement>('.skip');
+    const paint = (p: number) => {
+      const s = scene(p), k = art?.fit() ?? 1, asp = innerWidth / innerHeight; art?.draw(p);
+      svg.setAttribute('viewBox', `${-asp} -1 ${2 * asp} 2`); const z = s.zoom ** 1.27, my = MOON.y; group.setAttribute('transform', `scale(${k}) translate(0 ${(-my / s.zoom).toFixed(4)}) scale(${z.toFixed(4)}) translate(0 ${my})`); group.style.opacity = String((1 - s.open) * Math.min(1, s.arch * 8)); strokes.forEach(l => { l.style.strokeDashoffset = String(1.2 * (1 - s.arch)); l.style.strokeWidth = `${(Number(l.dataset.w) / z ** 0.6).toFixed(5)}`; });
+      const n = Math.round(s.count * 100); digits.textContent = String(n).padStart(3, '0'); step.textContent = STEPS[Math.min(3, Math.floor(n / 25.01))]; count.style.opacity = String(ease(0.014, 0.034, p) * (1 - ease(0.33, 0.38, p))); hint.style.opacity = String(1 - ease(0.002, 0.013, p));
+      letters.forEach((l, i) => { const v = ease(0, 0.4, s.title - (i / letters.length) * 0.6); l.style.opacity = String(v); l.style.filter = v < 1 ? `blur(${((1 - v) * 12).toFixed(1)}px)` : ''; l.style.transform = `translateX(${((1 - v) * 14).toFixed(1)}px)`; }); sub.style.opacity = String(ease(0.7, 1, s.title)); name.style.opacity = String(1 - s.leave); name.style.visibility = s.title > 0 && s.leave < 1 ? 'visible' : 'hidden';
+      const m = ease(0.36, 0.48, p) * (1 - ease(0.76, 0.84, p)); bars.forEach(b => { b.style.transform = `scaleY(${m})`; }); skip.style.opacity = String(1 - s.open); skip.style.visibility = s.open < 1 ? 'visible' : 'hidden';
     };
-    const done = () => { c?.dispose(); c = null; if (!dead) setScene(false); };
-    import('./cliff').then(async m => {
-      await document.fonts.load('900 100px "Anybody Variable"'); if (dead) return; c = m.cliff(canvas.current!, paint); await c.ready; if (dead) return;
-      ctx.add(() => {
-        const zoom = () => { if (z.isActive() || k.v || left.current) return; root.current!.dataset.at = 'zoom'; z.play(); };
-        const z = gsap.timeline({ paused: true }).to('.said', { y: -30, opacity: 0, duration: 0.5, ease: 'power2.in' }, 0).to('.veil', { opacity: 0, duration: 1.5 }, 0.5).to(k, { v: 1, duration: 2.9, ease: 'power2.inOut', onUpdate: () => c?.zoom(k.v) }, 0.1).to(canvas.current, { opacity: 0, duration: 0.18 }, 2.66).add(() => { done(); if (!left.current) fly.current(); });
-        gsap.timeline().to('.night', { opacity: 0, duration: 1.3, ease: 'power2.out' }, 0).from('.said h1 span span', { yPercent: 110, duration: 1, stagger: 0.09, ease: 'power4.out' }, 0.35).from('.said p, .said button', { y: 18, opacity: 0, duration: 0.8, stagger: 0.12, ease: 'power3.out' }, 0.95).add(zoom, 4.1);
-        root.current!.querySelector('.said button')!.addEventListener('click', e => { e.stopPropagation(); zoom(); });
-      });
-    }).catch(() => { if (!dead) { done(); fly.current(); } }); /* no 3D on this machine: start at the letters */
-    return () => { dead = true; ctx.revert(); c?.dispose(); };
+    if (calm) { paint(0.75); const again = () => paint(0.75); addEventListener('resize', again); return () => { removeEventListener('resize', again); art?.dispose(); }; }
+    /* follow the scroll closely, smooth out wheel steps, and stop drawing the moment it catches up */
+    const want = () => Math.min(1, Math.max(0, (scrollY - el.offsetTop) / Math.max(1, el.offsetHeight - innerHeight))); let at = want(), raf = 0, last = 0;
+    const frame = (t: number) => { const dt = Math.min(0.05, (t - last) / 1000 || 0.016), to = want(); last = t; at += (to - at) * (1 - Math.exp(-dt * 14)); if (Math.abs(to - at) < 0.00015) at = to; paint(at); raf = at === to ? 0 : requestAnimationFrame(frame); };
+    const wake = () => { if (!raf && want() !== at) { last = performance.now(); raf = requestAnimationFrame(frame); } }, size = () => { at = want(); paint(at); };
+    paint(at); void document.fonts.ready.then(() => paint(at)); addEventListener('scroll', wake, { passive: true }); addEventListener('resize', size);
+    return () => { cancelAnimationFrame(raf); removeEventListener('scroll', wake); removeEventListener('resize', size); art?.dispose(); };
   }, []);
   return (
-    <div className="intro" ref={root} data-at="cliff">
-      <div className="poster" aria-label="If you were right"><div className="col">{LEFT.map(w => <Word key={w} w={w} />)}</div><div className="who"><IffyMark /></div><div className="col">{RIGHT.map(w => <Word key={w} w={w} />)}</div></div>
-      <div className="storm" aria-hidden="true">{rows.map((r, i) => <div key={i} style={{ color: ROWS[i % 5] }}>{r}</div>)}</div>
-      <Rule at="top" a="Ask" b="anything hard" />
-      {scene && <div className="cliff"><canvas ref={canvas} /><div className="veil" /><div className="said"><h1>{['Everyone', 'has', 'a', 'theory.'].map(w => <span key={w}><span>{w}</span></span>)}</h1><p>Someone up here just had one. Let’s see what happens if it’s right.</p><button type="button">Look closer<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></i></button></div><div className="night" /></div>}
-      <button className="skip" onClick={leave}>Skip</button>
-    </div>
+    <section className="intro" ref={root} aria-label="Introduction">
+      <div className="pin">
+        <canvas ref={canvas} aria-hidden="true" />
+        <svg className="arch" aria-hidden="true" preserveAspectRatio="xMidYMid meet"><g fill="none" stroke="#faf0e6" strokeLinecap="round"><path data-w=".0062" pathLength={1} d={arch(HALF, TOP)} /><path data-w=".0028" pathLength={1} opacity=".7" d={arch(HALF - 0.055, TOP - 0.055)} /><path data-w=".0045" pathLength={1} d={`M${-HALF - 0.12} ${-FLOOR}H${HALF + 0.12}`} /><path data-w=".0028" pathLength={1} opacity=".8" d={`M${-HALF - 0.1} ${-SPRING + 0.05}h.1`} /><path data-w=".0028" pathLength={1} opacity=".8" d={`M${HALF} ${-SPRING + 0.05}h.1`} /></g></svg>
+        <div className="matte" /><div className="matte low" />
+        <div className="count" aria-hidden="true"><b>000</b><i /></div><div className="hint">Scroll to begin</div>
+        <div className="name"><p aria-label="If You Were Right">{NAME.split(' ').map((w, j) => <span key={j} aria-hidden="true">{[...w].map((c, i) => <span key={i}>{c}</span>)}</span>)}</p><small>Any question, as a universe you can test</small></div>
+        <button className="skip" onClick={onSkip}>Skip intro</button>
+      </div>
+    </section>
   );
 }

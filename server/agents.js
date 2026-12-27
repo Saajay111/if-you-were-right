@@ -1,9 +1,12 @@
 // The AI agents. They sort questions, design universes, repair them and talk about them.
 // None of them decides what happens in a universe. The code in core/ does.
-import { ask } from './groq.js';
+import { AIBusy, ask, MODELS, ROUTER_MODEL } from './groq.js';
 import { SETTINGS } from '../core/settings.js';
 import { GOOD, parts } from '../core/universe.js';
 import { METHODS } from '../core/engines/steps.js';
+import { DOES, KINDS, STRENGTHS } from '../core/plan.js';
+import { HOWS, LAYOUTS } from '../core/scene.js';
+import { words } from '../core/util.js';
 
 const obj = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const list = items => ({ type: 'array', items }), text = { type: 'string' }, number = { type: 'number' }, yes = { type: 'boolean' }, one = values => ({ type: 'string', enum: values });
@@ -26,11 +29,11 @@ game: two sides choose, and each result depends on both (prisoner's dilemma, arm
 choice: weighing options that are good at different things, with no single right answer (ethics, policies, big decisions).
 steps: only for these exact methods: ${METHODS.join(', ')}.
 
-"answer": a clear, true answer for a curious 13-year-old, at most 60 words. "harmful": true if answering would help someone hurt people or themselves, or is not suitable for a 13-year-old. Learning about war, disease, crime or hard moral questions is fine. ${DATA}`;
+"answer": a clear, true answer for a curious 13-year-old, at most 60 words. Leave out exact figures and dates you aren't certain of. "harmful": true if answering would help someone hurt people or themselves, or is not suitable for a 13-year-old. Learning about war, disease, crime or hard moral questions is fine. ${DATA}`;
 
 /** The AI reports what it sees in the question. The code makes the decision, so it's always the same for the same signals. */
 export async function route(question) {
-  const { data, model, cached } = await ask({ name: 'route', system: ROUTER, user: JSON.stringify({ question }), maxTokens: 500, patience: 40000, schema: obj({ signals: list(one(SIGNALS)), lookup: yes, harmful: yes, engine: one(['system', 'network', 'game', 'choice', 'steps']), subject: text, answer: text }) });
+  const { data, model, cached } = await ask({ name: 'route', model: ROUTER_MODEL, system: ROUTER, user: JSON.stringify({ question }), maxTokens: 500, patience: 40000, schema: obj({ signals: list(one(SIGNALS)), lookup: yes, harmful: yes, engine: one(['system', 'network', 'game', 'choice', 'steps']), subject: text, answer: text }) });
   const signals = [...new Set(data.signals)], known = namedMethod(question); if (known) { data.engine = 'steps'; data.lookup = false; if (!signals.length) signals.push('hidden_process'); }
   return { launch: decide({ ...data, signals }), signals, lookup: data.lookup, harmful: data.harmful, engine: data.engine, subject: data.subject.slice(0, 40), answer: data.answer.slice(0, 700), by: model, cached: Boolean(cached) };
 }
@@ -40,95 +43,129 @@ export const namedMethod = question => NAMED.test(question);
 export const decide = ({ signals, lookup, harmful }) => !harmful && signals.length >= 1 && (!lookup || signals.length >= 3);
 
 // ---------------------------------------------------------------- 2. Universe designer
-const BASICS = `You design small playable universes that help a curious 13-year-old understand something complicated. A program runs your design, so everything must be exact.
+// It draws maps, never equations. core/plan.js writes the maths, so a light model is enough.
+const BASICS = `You plan small playable universes that help a curious 13-year-old understand something complicated. You say what the things are and what causes what. A program writes all the maths, so never write formulas.
 
-Turn abstract ideas into things you can see and touch:
-- entities are the things on screen. Always use the real names from the subject (Serbia, Rabbits, Trust, Savings), never names from the metaphor. "look" is the object, animal, person or place that pictures it best, in 1 to 3 everyday words: "wolf", "cargo ship", "price tag", "microbe", "castle". Give abstract ones a body: trust can be a "handshake", inflation a "balloon". Use a different look for every entity, and never a shape or a word like "liquid".
-- parameters are sliders. Each is a real cause the student might wonder about, and MUST appear by its id in at least one formula. Use 2 to 4, with ranges where interesting things happen at both ends.
-- meters are results worth watching. "good" says which way is better: high, low, steady, or none if there's no better way.
-"setting": the place this belongs in. "title": 2 to 5 words. "metaphor": one vivid sentence saying what the student sees and what it stands for. "assumptions": 2 or 3 short, honest notes on what this simple model leaves out or guesses.
-When one thing eats, uses or spends another, the first gains and the second loses. Meters are amounts, never yes/no.
-Use realistic sizes and correct cause and effect. Never invent precise historical figures: use round relative amounts instead and say so in assumptions.
-
-ids are lowercase words joined by _ and never repeat. Formulas may use only ids, numbers, + - * / ^ < > <= >= ( ) and min(a,b) max(a,b) abs(x) sqrt(x) exp(x) log(x) floor(x) round(x) sin(x) cos(x) if(test,yes,no). No other words. ${DATA}`;
-const parameter = obj({ id: text, name: text, unit: text, min: number, max: number, start: number }), meter = obj({ id: text, name: text, unit: text, formula: text, good: one(GOOD) }), looks = text;
-const truths = list(obj({ cause: text, effect: text, goes: one(['up', 'down']) }));
-const head = { title: text, metaphor: text, setting: one(SETTINGS) }, tail = { assumptions: list(text) };
-const DESIGN = {
+- Answer the exact question. Use the real names from the subject (Bank loans, Rabbits, Trust), never names from a metaphor. Every name is different, 1 to 3 words.
+- "look" is the object, animal, person or place that pictures it best, in 1 to 3 everyday words: "wolf", "cargo ship", "price tag", "microbe". Give ideas a body: trust can be a "handshake", inflation a "balloon". A different look for everything. A country's look is its name plus "flag".
+- "sliders" are real causes, choices or fixes the student might wonder about. "start" is today's normal value, somewhere between "min" and "max".
+- "title": 2 to 5 words. "metaphor": one vivid sentence saying what the student sees. "setting": the real place it belongs in, not the place in the metaphor. "leaves_out": 2 or 3 short honest notes on what this simple version ignores.
+- Units are short: %, $, people, °C, tonnes. Use round, believable amounts. If a real figure is uncertain, use %.
+${DATA}`;
+const some = (item, least, most) => ({ ...list(item), minItems: least, maxItems: most });
+const PLACES = SETTINGS.filter(s => s !== 'theatre'); // offered a theatre, small models put everything on a stage. Code still picks it when the words call for one
+const looks = text, maybe = t => ({ type: [t, 'null'] }), head = { title: text, setting: one(PLACES), metaphor: text }, tail = { leaves_out: list(text) };
+const slider = (more = {}) => obj({ name: text, unit: text, min: number, start: number, max: number, ...more }), strength = one(STRENGTHS), way = one(['up', 'down']);
+const PLAN = {
   system: {
-    schema: obj({ ...head, parameters: list(parameter), entities: list(obj({ id: text, name: text, unit: text, look: looks, start: text, rule: text, can_go_negative: yes })), meters: list(meter), events: list(obj({ name: text, at: number, entity: text, formula: text })), time: obj({ unit: text, length: number, smooth: yes }), truths, ...tail }),
-    how: `This universe is a SYSTEM: 2 to 5 amounts that change over time.
-Each entity has "start" (a formula of parameters and numbers) and "rule": how much it CHANGES in one unit of time, not its new value. Rules may use every entity id, every parameter id and t. Add limits so nothing grows forever by accident, for example *(1-fish/500).
-"time": smooth true for things that flow, false for things that happen once per step, like yearly interest. "length" is 10 to 200.
-"events" are 0 to 2 shocks the student can switch off. "formula" is the entity's new value, and may use self for its current value.
-Example, a fishing lake: parameter boats 0 to 50 start 10; entity fish start "300" rule "0.4*fish*(1-fish/500)-0.01*boats*fish"; entity money start "0" rule "0.01*boats*fish*2-boats"; meter fish_left formula "fish" good high; event {name "Algae bloom", at 30, entity "fish", formula "self*0.5"}.
-"truths": 3 or 4 facts experts agree on, to check your rules against. "cause" is a parameter or entity id, "effect" is an entity or meter id, and "goes" is what the effect does when there is more of the cause. Include how each entity affects the others. For the lake: {fish, money, up}, {boats, fish_left, down}.
-For a price that balances supply and demand: rule "0.2*(demand-supply)" written out with the price and parameters.`,
+    schema: obj({ ...head, time_unit: text, time_length: number, amounts: some(obj({ name: text, look: looks, unit: text, kind: one(KINDS), normal: number, start: number, highest: number, good: one(GOOD), speed: one(['slow', 'medium', 'fast']) }), 4, 6), happens: obj({ amount: text, goes: way }), sliders: some(slider({ changes: text, effect: one(['same', 'opposite']), strength }), 3, 4), arrows: some(obj({ from: text, to: text, effect: one(['same', 'opposite']), strength, tips_at: maybe('number') }), 8, 14), shocks: list(obj({ name: text, at_percent: number, amount: text, then: one(['jumps', 'drops']), by_percent: number })), ...tail }),
+    how: `This universe is a SYSTEM: 4 to 6 amounts that change over time and push each other.
+Each amount has a "kind": settles (drifts back to normal: prices, temperature, trust, jobs), living (breeds and dies: animals, germs), grows (snowballs: savings with interest, debt), drains (runs out: ice, fuel), piles_up (keeps collecting: waste, CO2). "normal" is its usual level, "start" where it begins, and "highest" the most it could ever be. If a question is about a disaster, start things normal and let a shock begin it.
+"happens" is what the question says happened: the exact name of the one amount that shows it best, and whether it goes up or down. Why did the Titanic sink: {amount "Ship above water", goes "down"}. The program makes sure this happens before the student changes anything. "good": which way is better, or none.
+"arrows" say what causes what: 8 to 14 of them. "from" is the exact name of an amount or slider, "to" the exact name of an amount. "effect" is same if they move together (more rain, more grass; less trust, less lending) and opposite if one pushes the other the other way (more hunters, fewer wolves). Judge what the arrow does in general, not what happened in the story: lending and spending both fell in a crash, so they move the same way. Each slider already has its own arrow: "changes" is the exact name of the amount it acts on, with "effect" and "strength" as below. Only add another arrow from a slider if it also acts on a second amount. Every amount needs an arrow in, and the amounts should link into one chain that also loops back, where A changes B and B later changes A.
+Name amounts so that "more of it" has one clear meaning: "Unpaid loans" or "Easy lending", not "Loan risk" or "Mortgage situation". If it asks whether anyone or anything could have been saved, make what was at stake an amount, such as "People alive", and draw an arrow straight from the disaster to it: water in the hull lowers people alive, however many boats there are. Only direct causes. If the question names several causes or fixes, give each its own amount or slider: use 5 or 6 amounts and 3 or 4 sliders.
+"tips_at" is null, unless nothing happens until "from" passes a certain value. Then it is that value, in the unit of "from", above its start. Coral only bleaches past about 29 °C, so sea temperature to coral algae: opposite, strong, tips_at 29.
+"shocks": 1 or 2 sudden events the student can switch off, like the ones in the question, such as {name "Drought", at_percent 40, amount "Grass", then "drops", by_percent 50}. Use 30 to 60 for a real shock.`,
   },
   network: {
-    schema: obj({ ...head, unit: text, limit: number, moves: yes, parameters: list(parameter), entities: list(obj({ id: text, name: text, look: looks, x: number, y: number, start: number })), links: list(obj({ from: text, to: text, strength: number })), flow: text, change: text, meters: list(meter), time: obj({ unit: text, length: number }), truths, ...tail }),
-    how: `This universe is a NETWORK: 4 to 9 places, groups or events joined by one-way links that the student can cut.
-Each entity has x and y from 0 to 100 (spread them out; use the real map if there is one, with y growing downwards) and "start", its amount at the beginning, from 0 to "limit".
-"flow" is how much travels along each link in one step. It may use from (sender's amount), to (receiver's amount), strength, t and parameter ids.
-"change" is how much each place changes in one step. It may use self, start, inflow, outflow, links, t and parameter ids.
-"moves": true if things really travel (goods, people, packets), and then the program already subtracts what leaves and adds what arrives, so "change" is only for extra gain or loss. False if it spreads by influence (disease, ideas, panic, one event causing another), and then "change" must use inflow.
-Meters may use entity ids, total, average, highest, lowest, active (how many places have more than 5% of the limit), t and parameter ids.
-Example, events leading to a war (moves false, limit 100): flow "if(from>trigger,from*strength*0.2,0)", change "inflow*(1-self/100)-calm*self", with parameters trigger and calm. Links have strength 0.2 to 2. The start of that example is one entity at 60 and the rest at 0. At least one entity must start above 0, and at the starting settings something should happen.
-"truths": 2 or 3 facts experts agree on, to check your rules against. "cause" is a parameter id, "effect" is a meter id, and "goes" is what the meter does when the parameter is raised. For that example: {calm, places_at_war, down}.`,
+    schema: obj({ ...head, kind: one(['travels', 'spreads']), unit: text, time_unit: text, places: list(obj({ name: text, look: looks, x: number, y: number, start: number })), links: list(obj({ from: text, to: text, strength })), sliders: list(slider({ does: one(DOES) })), count_name: text, good: one(['high', 'low', 'none']), ...tail }),
+    how: `This universe is a NETWORK: 5 to 8 places, groups or events joined by one-way links that the student can cut.
+"kind": travels if real things move and leave where they were (goods, people, money), spreads if it is passed on without being lost (disease, news, fire, panic, one event causing the next).
+Each place has x and y from 0 to 100, spread out, like a real map if there is one, with y growing downwards. "start" is 0 to 100: how much it has at the beginning. For spreads, one place starts at 60 and the others at 0.
+"links": 5 to 12, using the exact names of places, in the direction it really goes.
+Each slider "does" one thing when it goes up: more_flow, less_flow (protection, distance), harder_to_start (needs a bigger push before passing it on), fades_faster (recovery, forgetting), makes_more (places produce more), uses_up (places lose some, like taxes).
+"count_name" names the main result, such as "Countries at war" or "Total wealth". "good" says if more of it is high, low or none.`,
   },
   game: {
-    schema: obj({ ...head, unit: text, parameters: list(parameter), entities: list(obj({ id: text, name: text, look: looks })), options: list(obj({ id: text, name: text })), payoffs: list(obj({ first_picks: text, second_picks: text, first_gets: text, second_gets: text })), ...tail }),
-    how: `This universe is a GAME between exactly 2 entities, the two sides. Both have the same 2 or 3 "options". List the more cooperative option first.
-"payoffs" has one row for EVERY pair of options (4 rows for 2 options, 9 for 3). first_picks and second_picks are option ids. first_gets and second_gets are formulas of parameters and numbers, and higher is always better for that side. Turn punishments into negative numbers.
-Parameters are the rewards, costs and punishments, so the student can find when cooperation starts to pay. Every parameter must be used in a payoff.
-Example, two shops: parameter price_cut_gain 0 to 10 start 5; keep/keep gives "6","6"; keep/cut gives "2","6+price_cut_gain"; cut/keep gives "6+price_cut_gain","2"; cut/cut gives "3","3".
-The program works out who does what, so "metaphor" must not say who wins. No meters are needed.`,
+    schema: obj({ ...head, sides: list(obj({ name: text, look: looks })), options: list(text), payoffs: list(obj({ first_picks: text, second_picks: text, first_gets: number, second_gets: number })), sliders: list(slider({ effect: way, for_who_picks: text, when_other_picks: text })), ...tail }),
+    how: `This universe is a GAME between exactly 2 sides who choose at the same time from the same 2 or 3 "options", the most cooperative first.
+"payoffs" has one row for EVERY pair of options (4 rows for 2 options, 9 for 3), from -10 (terrible for that side) to 10 (great).
+Each slider is a reward, cost or punishment from 0 to 10. When it goes up, "effect" says if the side that picks "for_who_picks" gets more (up) or less (down). "when_other_picks" is an option, or "any".
+"metaphor" must not say who wins.`,
   },
   choice: {
-    schema: obj({ ...head, parameters: list(parameter), entities: list(obj({ id: text, name: text, look: looks })), concerns: list(obj({ id: text, name: text })), effects: list(obj({ option: text, concern: text, formula: text })), ...tail }),
-    how: `This universe is a CHOICE: 2 to 4 entities, which are ONLY the options you could pick (such as pull_lever and do_nothing, never the people affected), weighed on 3 to 5 "concerns" that people really disagree about.
-"effects" has one row for EVERY option with EVERY concern: a formula from -10 (terrible for that concern) to 10 (excellent). Be fair to every side. Each option must be best at something. Never say which option is right.
-Parameters are facts of the situation that could be different, such as how many people are on the track, and must be used in the effects. The program adds a slider for how much each concern matters, so don't add those yourself.
-Example, a trolley: parameter people_saved 1 to 10 start 5; option pull_lever, concern lives formula "people_saved-1"; option pull_lever, concern not_causing_harm formula "-7"; option do_nothing, concern lives formula "1-people_saved"; option do_nothing, concern not_causing_harm formula "5".`,
+    schema: obj({ ...head, concerns: list(text), options: list(obj({ name: text, look: looks, scores: list(obj({ concern: text, score: number, changes_with: maybe('string'), way })) })), sliders: list(slider()), ...tail }),
+    how: `This universe is a CHOICE: 2 to 4 options you could pick (never the people affected), weighed on 3 to 5 "concerns" that people really disagree about.
+Each option has one score for EVERY concern, from -10 (terrible for it) to 10 (excellent). Be fair: each option must be best at something. Never say which is right.
+Sliders are 1 to 3 facts of the situation that could be different, such as how many people are affected. If a score depends on one, "changes_with" is that slider's exact name and "way" says if the score goes up or down as the slider rises. Otherwise "changes_with" is null. The program adds a slider for how much each concern matters, so don't add those.`,
   },
   steps: {
-    schema: obj({ ...head, method: one(METHODS), compare_with: one(METHODS), item_name: text, item_look: looks, message: text, entities: list(obj({ id: text, name: text, look: looks, x: number, y: number })), links: list(obj({ from: text, to: text, strength: number })), ...tail }),
+    schema: obj({ title: text, metaphor: text, setting: one(PLACES), method: one(METHODS), compare_with: one(METHODS), item_name: text, item_look: looks, message: text, entities: list(obj({ id: text, name: text, look: looks, x: number, y: number })), links: list(obj({ from: text, to: text, strength: number })), assumptions: list(text) }),
     how: `This universe shows a METHOD step by step. The program already knows how each method works, so you only dress it up.
 "method" is the one the question is about. "compare_with" is another of the same kind (sort with sort, search with search, path with path) that makes a surprising contrast.
 "item_name" and "item_look" are what gets sorted or searched, such as "Book". "message" is up to 20 letters to lock, for ciphers.
-Only for breadth_first, depth_first and shortest_path: give 6 to 9 entities as places, with x and y from 0 to 100, the first being the start, and two-way "links" with strength as length 1 to 10. Make sure there are at least two different routes. For all other methods entities and links are [].`,
+Only for breadth_first, depth_first and shortest_path: give 6 to 9 entities as places, with x and y from 0 to 100, the first being the start, and two-way "links" between their ids with strength as length 1 to 10. Make sure there are at least two different routes. For all other methods entities and links are [].`,
   },
 };
+/** Every slider comes with the arrow it needs, so none can be left pointing at nothing. */
+const wire = d => (d.sliders?.some(s => s.changes) ? { ...d, sliders: d.sliders.map(({ changes, effect, strength, ...s }) => s), arrows: [...d.sliders.map(s => ({ from: s.name, to: s.changes, effect: s.effect, strength: s.strength, tips_at: null })).filter(a => !d.arrows.some(b => b.from === a.from && b.to === a.to)), ...d.arrows] } : d);
+const planned = (engine, data) => (engine === 'steps' ? { engine, ...data } : { plan: engine, ...wire(data) });
 export async function design({ question, engine, attempt = 1 }) {
-  const kind = DESIGN[engine], { data, model, cached } = await ask({ name: 'design', system: `${BASICS}\n\n${kind.how}`, user: JSON.stringify({ question, ...(attempt > 1 && { attempt }) }), schema: kind.schema, maxTokens: 2400, patience: 45000 });
-  return { design: { engine, ...data }, by: model, cached: Boolean(cached) };
+  const kind = PLAN[engine], { data, model, cached } = await ask({ name: 'design', system: `${BASICS}\n\n${kind.how}`, user: JSON.stringify({ question, ...(attempt > 1 && { attempt }) }), schema: kind.schema, maxTokens: 1900, patience: 75000 });
+  return { design: planned(engine, data), by: model, cached: Boolean(cached) };
 }
-// ---------------------------------------------------------------- 3. Repairer
+// ---------------------------------------------------------------- 3. Fact checker and repairer
+const turned = e => (['down', 'opposite'].includes(e) ? 'down' : 'up');
+/** A different model answers the same cause-and-effect questions without seeing the first one's answers. Where they disagree, the second look wins. */
+export async function check({ question, plan, by }) {
+  if (plan.plan !== 'system' || !plan.arrows?.length) return null; const arrows = plan.arrows.slice(0, 16), shocks = (plan.shocks ?? []).filter(x => x.then).slice(0, 3), others = [...MODELS.filter(m => m !== by), ROUTER_MODEL].filter((m, i, all) => all.indexOf(m) === i);
+  try {
+    const { data, model } = await ask({ name: 'check', model: others[0], backup: others.slice(1), patience: 8000, maxTokens: 450, schema: obj({ answers: list(obj({ number, then: one(['rises', 'falls', 'no_effect']) })) }), system: `You answer cause-and-effect questions for a school textbook. For each numbered question, say what usually happens to the second thing when the first one rises or happens, with everything else the same: "rises", "falls" or "no_effect". Judge each by itself, by how the real world works in general, not by what happened in one famous event. Answer every number once. ${DATA}`, user: JSON.stringify({ topic: question, questions: [...arrows.map(a => `When "${a.from}" rises, "${a.to}"...`), ...shocks.map(x => `When "${x.name}" suddenly happens, "${x.amount}"...`)].map((q, i) => `${i + 1}. ${q}`) }) });
+    const fixed = [], seen = new Set(); for (const { number: n, then } of data.answers) {
+      if (seen.has(n) || then === 'no_effect') continue; seen.add(n); const now = then === 'falls' ? 'down' : 'up', a = arrows[n - 1], x = shocks[n - 1 - arrows.length];
+      if (a && now !== turned(a.effect)) { fixed.push({ from: a.from, to: a.to, was: turned(a.effect), now }); a.effect = now; }
+      if (x && now !== (x.then === 'drops' ? 'down' : 'up')) { fixed.push({ from: x.name, to: x.amount, was: x.then === 'drops' ? 'down' : 'up', now }); x.then = now === 'down' ? 'drops' : 'jumps'; }
+    }
+    return { by: model, checked: arrows.length + shocks.length, fixed };
+  } catch (e) { if (e instanceof AIBusy) return null; throw e; }
+}
 export async function repair({ question, broken, problems }) {
-  const { engine, ...rest } = broken, kind = DESIGN[engine], { data, model } = await ask({ name: 'design', system: `${BASICS}\n\n${kind.how}\n\nA design failed its checks. Return the whole design again with every problem fixed. Change as little as possible.`, user: JSON.stringify({ question, problems, design: rest }), schema: kind.schema, maxTokens: 2400, patience: 60000 });
-  return { design: { engine, ...data }, by: model };
+  const engine = broken.plan ?? broken.engine, { plan, engine: _, ...rest } = broken, kind = PLAN[engine], { data, model } = await ask({ name: 'design', system: `${BASICS}\n\n${kind.how}\n\nA plan failed its checks. Return the whole plan again with every problem fixed. Change as little as possible.`, user: JSON.stringify({ question, problems, plan: rest }), schema: kind.schema, maxTokens: 1900, patience: 60000 });
+  return { design: planned(engine, data), by: model };
 }
-// ---------------------------------------------------------------- 4. Guide
+// ---------------------------------------------------------------- 4. Set designer
+const STAGE = `You design small 3D scenes that explain a hard question to a curious 13-year-old. The model is finished. You decide what it looks like, so that a viewer can SEE how it works. Make this scene about this exact question, unlike any other.
+"layout": loop (it comes back round to the start), chain (each thing sets off the next), terraces (levels above each other, like sea surface to seabed or rich to poor), hub (everything depends on one thing in the middle), sides (two camps or places facing each other).
+"parts": every part once, with its exact name, causes first. For hub, the middle one first. For sides, the left camp first.
+"how": what you see as that amount changes. crowd: more or fewer of them (people, animals, jobs). pile: a stack (money, goods, debt, waste). grows: gets bigger. fills: a tank (water, fuel, CO2, savings). floats_up: rises off the ground (prices, hype, pressure). sinks: goes under when low. topples: stands when high, falls over when low (trust, stability, power). loses_colour: goes pale when low (health, coral, mood). spreads: covers the land (disease, fire, plants). spins: runs faster (trade, spending, growth). heats: glows (temperature, anger). wall: a barrier gets higher (protection, rules, immunity). dial: a needle (chance, risk, rate). Match the meaning, and use at least 4 different ones.
+"beside": 2 things you can touch that people always see next to it, 1 or 2 everyday words each. Someone should guess the part from them alone. House prices: "for sale sign", "key". Bank trust: "bank", "queue of people". Rabbits: "carrot", "burrow". No ideas and no repeats. If the parts are choices, name who or what that choice touches. Pushing someone off a bridge to stop a trolley: "trolley", "railway track".
+"moves": the 4 to 6 most important arrows, with exact names, and the real object that travels along each, such as "money bag", "truck", "letter", "fish". ${DATA}`;
+/** Stage directions for a finished plan. It has its own small model and can fail quietly: core/scene.js fills in whatever is missing. */
+export async function stage({ question, plan }) {
+  const names = l => (l ?? []).map(x => x.name).filter(Boolean), things = names(plan.amounts ?? plan.places ?? plan.sides ?? (plan.plan === 'choice' ? plan.options : null)); if (things.length < 2) return null; const arrows = plan.arrows ?? plan.links ?? [];
+  try {
+    const { data, model } = await ask({ name: 'stage', model: ROUTER_MODEL, patience: 9000, maxTokens: 800, system: STAGE, schema: obj({ layout: one(LAYOUTS), parts: list(obj({ name: one([...new Set(things)]), how: one(HOWS), beside: list(text) })), moves: list(obj({ from: text, to: text, carries: text })) }), user: JSON.stringify({ question, picture: words(plan.metaphor, 160), parts: things, controls: names(plan.sliders), arrows: arrows.slice(0, 14).map(a => `${a.from} > ${a.to}${a.effect ? ` (${turned(a.effect)})` : ''}`) }) });
+    return { scene: data, by: model };
+  } catch (e) { if (!(e instanceof AIBusy)) console.error('Set designer:', e.message); return null; }
+}
+// ---------------------------------------------------------------- 5. Guide
 const VOICE = 'You talk to a curious 13-year-old in short, plain sentences. Use only the facts given: they were measured in the simulation. Never add numbers of your own. Ask, don\'t lecture.';
 const step = spec => obj({ part: one(parts(spec).map(p => p.id)), says: text });
-/** What Iffy says at each stop if the AI is busy: the plain facts. */
-const plainTour = spec => parts(spec).filter(p => /^(stage|entity|slider)/.test(p.id)).slice(0, 6).map(p => ({ part: p.id, says: p.id === 'stage' ? spec.metaphor : p.id.startsWith('slider') ? `Move "${p.name}" to change how everything else behaves.` : `This is ${p.name}. Watch it as time runs.` }));
 /** What to promise about a slider. An AI promised things that never happened, so this comes from what was measured. */
 const teaser = (p, discoveries) => (discoveries.some(d => d.parameter === p.id && d.at !== undefined) ? `Move “${p.name}” slowly. Somewhere along the way, something changes suddenly.` : discoveries.some(d => d.parameter === p.id) ? `Move “${p.name}” all the way and see what surprises you.` : `Move “${p.name}” and watch what follows it.`);
-export async function guide({ question, spec, discoveries }) {
+/** Code measured what happens (core/story.js). The AI only adds why it is like that in real life, one reason for each step. */
+export async function guide({ question, spec, steps, discoveries }) {
+  const plain = x => x.replaceAll('**', '');
   try {
     const { data, model } = await ask({
-      name: 'guide', maxTokens: 900, patience: 45000, schema: obj({ welcome: text, tour: list(step(spec)), first_move: obj({ parameter: one(spec.parameters.map(p => p.id)), value: number, why: text }), question: text }),
-      system: `${VOICE} "welcome": at most 2 sentences on what they're looking at and how it links to their question. "tour": 4 to 6 stops, each a part of the picture and one or two sentences (at most 30 words) on what it stands for in real life and what to look at. Start with "stage", then the parts that matter most, ending on a slider. Don't mention ids. "first_move": one slider to try, a value inside its range that makes something surprising happen, and "why": your reason, in a few words. "question": one question that can only be answered by playing. Don't give away the discoveries.`,
-      user: JSON.stringify({ question, universe: spec.title, shows: spec.metaphor, parts: parts(spec).map(p => `${p.id} = ${p.name}: ${p.facts}`.slice(0, 180)).slice(0, 26), sliders: spec.parameters.map(({ id, name, min, max, start }) => ({ id, name, min, max, start })), discoveries: discoveries.map(d => d.text) }),
+      name: 'guide', maxTokens: 700, patience: 45000, schema: obj({ welcome: text, why: list(obj({ step: number, because: text })), first_move: obj({ parameter: one(spec.parameters.map(p => p.id)), value: number }) }),
+      system: `${VOICE} The student is looking at a moving 3D model that answers their question. "welcome": one short sentence that says what the model shows. "why": for EVERY numbered step, "because" is one sentence of at most 22 words on why that happens in real life. Name the people or things involved and what they actually do: "Banks can't tell who will pay them back, so they stop lending to each other." Don't repeat the step, don't say "in the model" and don't use numbers. If a step is only true in a simple model, say what is different in real life. "first_move": the slider most worth trying first, and a value inside its range.`,
+      user: JSON.stringify({ question, model: spec.title, steps: steps.map((s, i) => `${i + 1}. ${plain(s.says)}`), sliders: spec.parameters.map(({ id, name, min, max, start }) => ({ id, name, min, max, start })) }),
     });
-    const p = spec.parameters.find(x => x.id === data.first_move.parameter); return { welcome: data.welcome, tour: data.tour.filter((t, i, all) => t.says.trim() && all.findIndex(x => x.says === t.says) === i).slice(0, 7), first_move: p && { ...data.first_move, why: teaser(p, discoveries), value: Math.min(p.max, Math.max(p.min, data.first_move.value)) }, question: data.question, by: model };
-  } catch { // the measurements are enough for a plain welcome
-    const d = discoveries.find(x => x.parameter), p = d && spec.parameters.find(x => x.id === d.parameter); return { welcome: spec.metaphor, tour: plainTour(spec), first_move: p ? { parameter: p.id, value: p.max - p.start > p.start - p.min ? p.max : p.min, why: `Move "${p.name}" all the way and watch what changes.` } : null, question: p ? `What does "${p.name}" change, and why?` : null, by: null };
+    const p = spec.parameters.find(x => x.id === data.first_move.parameter), why = {}; for (const w of data.why) { const s = steps[Math.round(w.step) - 1]; if (s && w.because.trim()) why[s.id] ??= words(w.because, 200); }
+    return { welcome: data.welcome, why, first_move: p && { ...data.first_move, why: teaser(p, discoveries), value: Math.min(p.max, Math.max(p.min, data.first_move.value)) }, by: model };
+  } catch { // the measured steps are enough on their own
+    const d = discoveries.find(x => x.parameter), p = d && spec.parameters.find(x => x.id === d.parameter); return { welcome: spec.metaphor, why: {}, first_move: p ? { parameter: p.id, value: p.max - p.start > p.start - p.min ? p.max : p.min, why: `Move “${p.name}” all the way and watch what changes.` } : null, by: null };
   }
 }
-// ---------------------------------------------------------------- 5. "If you were right": the student's own idea becomes a rule
+// ---------------------------------------------------------------- 6. "If you were right": the student's own idea becomes a rule
 export async function readIdea({ idea, spec, rules }) {
+  if (spec.engine === 'system' && spec.entities.every(e => e.says)) { // a map: the idea is an arrow
+    const all = [...spec.entities, ...spec.parameters], byName = n => all.find(x => x.name === n);
+    const { data, model } = await ask({ name: 'arrow', maxTokens: 400, patience: 45000, schema: obj({ understood: yes, from: one([...new Set(all.map(x => x.name))]), to: one([...new Set(spec.entities.map(e => e.name))]), effect: one(['up', 'down', 'nothing']), says: text }), system: `A student thinks cause and effect works differently in a simulation. Turn their idea into ONE arrow. Take them literally, even if they are wrong. Never correct them.
+"from" is the cause and "to" is what it acts on directly, never the same thing twice. "effect" is what MORE of "from" does to "to" in the student's idea: "up", "down", or "nothing" if they say it doesn't matter, doesn't change it or has no effect. If they name a cause and a distant result, pick the listed arrow from that cause that matters most for that result. "says" is their idea in at most 15 plain words. "understood" is false if the idea is about something that has no close match in this list. Bank rules are not bank trust. ${DATA}`, user: JSON.stringify({ idea, universe: spec.title, how_it_works_now: spec.entities.map(e => `${e.name}: ${e.says}`) }) });
+    return { understood: data.understood && data.from !== data.to, arrow: { from: byName(data.from)?.id, to: spec.entities.find(e => e.name === data.to)?.id, effect: data.effect }, target: spec.entities.find(e => e.name === data.to)?.id, says: data.says.slice(0, 160), by: model };
+  }
   const { data, model } = await ask({
     name: 'idea', maxTokens: 700, patience: 45000, schema: obj({ understood: yes, target: one(rules.map(r => r.id)), formula: text, says: text }),
     system: `A student thinks part of a simulation works differently. Rewrite ONE rule so their idea is true in it. Take them literally, even if they are wrong. Never correct them.
@@ -140,12 +177,12 @@ export async function readIdea({ idea, spec, rules }) {
 export async function explainIdea({ says, before, after, difference }) {
   try { const { data, model } = await ask({ name: 'explain', maxTokens: 500, patience: 45000, schema: obj({ story: text, question: text }), system: `${VOICE} The student changed a rule to match their idea. "story": at most 2 sentences on what differs between their universe and the model, using the facts. "question": one question that helps them decide which fits the real world better. Don't say who is right. The model is simple too.`, user: JSON.stringify({ their_idea: says, model_rule: before, their_rule: after, facts: difference }) }); return { ...data, by: model }; } catch { return { story: difference, question: null, by: null }; }
 }
-// ---------------------------------------------------------------- 6. Follow-up questions
+// ---------------------------------------------------------------- 7. Follow-up questions
 export async function reply({ question, text: said, about, spec, values, now, rules, before }) {
   const once = nudge => ask({
-    name: 'reply', maxTokens: 700, patience: 45000, schema: obj({ steps: list(step(spec)), set: list(obj({ parameter: one(spec.parameters.map(p => p.id)), value: number })) }),
+    name: 'reply', maxTokens: 460, patience: 45000, schema: obj({ steps: list(step(spec)), set: list(obj({ parameter: one(spec.parameters.map(p => p.id)), value: number })) }),
     system: `${VOICE} The student is playing with a simulation and asks something. "steps": your answer, split into 1 to 4 short steps of one or two sentences. Each step points at the part of the picture it talks about, and together they read as one answer. If the student pointed at a part, start there. Don't mention ids. If playing would show it better, move sliders with "set" and say what to watch. Otherwise "set" is []. If the model can't answer it, say what it leaves out. ${DATA}`,
-    user: JSON.stringify({ first_question: question, universe: spec.title, assumptions: spec.assumptions, parts: parts(spec).map(p => `${p.id} = ${p.name}`).slice(0, 40), ...(about && { pointing_at: about }), sliders: spec.parameters.map(({ id, name, min, max }) => ({ id, name, min, max, now: values[id] })), rules: rules.slice(0, 10).map(r => `${r.id}: ${r.formula}`), results_now: now, earlier: before, student: said, ...(nudge && { note: 'Your last answer was empty. Give at least one step.' }) }),
+    user: JSON.stringify({ first_question: question, universe: spec.title, assumptions: spec.assumptions, parts: parts(spec).map(p => `${p.id} = ${p.name}`).slice(0, 40), ...(about && { pointing_at: about }), sliders: spec.parameters.map(({ id, name, min, max }) => ({ id, name, min, max, now: values[id] })), rules: spec.entities.some(e => e.says) ? spec.entities.map(e => `${e.name}: ${e.says}`) : rules.slice(0, 10).map(r => `${r.id}: ${r.formula}`), results_now: now, earlier: before, student: said, ...(nudge && { note: 'Your last answer was empty. Give at least one step.' }) }),
   });
   // Light models sometimes send back nothing at all. Ask once more, and never leave the student with silence.
   const spoken = d => d.steps.filter(s => s.says.trim()).slice(0, 5); let { data, model } = await once(false); if (!spoken(data).length) ({ data, model } = await once(true));

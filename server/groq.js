@@ -5,6 +5,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const URL_ = 'https://api.groq.com/openai/v1/chat/completions';
 export const MODELS = (process.env.GROQ_MODELS || 'openai/gpt-oss-20b,qwen/qwen3.8-27b').split(',').map(s => s.trim());
+/** Sorting questions is a small job, so it gets its own small model and leaves the others' daily quota alone. */
+export const ROUTER_MODEL = process.env.GROQ_ROUTER || (process.env.GROQ_MODELS ? MODELS[0] : 'openai/gpt-oss-safeguard-20b');
 const CACHE = process.env.GROQ_CACHE ? pathToFileURL(`${process.env.GROQ_CACHE}/`) : new URL('../data/cache/', import.meta.url);
 const resting = new Map(); // model -> time it can be used again
 export const usage = { calls: 0, saved: 0, tokens: 0, failed: 0, why: {} };
@@ -18,7 +20,8 @@ export class AIBusy extends Error { constructor(message, retryIn) { super(messag
 /** Ask for JSON in a fixed shape. Throws AIBusy if every model fails. */
 export async function ask({ name, system, user, schema, model = MODELS[0], maxTokens = 1500, backup = true, patience = 0 }) {
   if (!ready()) throw new AIBusy('GROQ_API_KEY is not set', 0);
-  const order = backup ? [model, ...MODELS.filter(m => m !== model)] : [model];
+  const small = (system.length + user.length + JSON.stringify(schema).length) / 3.6 + maxTokens < 1900; // the router's model takes short requests only
+  const order = Array.isArray(backup) ? [model, ...backup] : backup ? [...new Set([model, ...MODELS, ...(small && !process.env.GROQ_MODELS ? [ROUTER_MODEL] : [])])] : [model];
   const file = new URL(`${createHash('sha256').update(JSON.stringify([order[0], system, user, schema])).digest('hex')}.json`, CACHE);
   try { const hit = JSON.parse(await readFile(file, 'utf8')); usage.saved++; return { ...hit, cached: true }; } catch { /* not saved yet */ }
   let last; const problems = [], giveUp = Date.now() + patience;

@@ -3,7 +3,7 @@ import { look } from '../universe.js';
 import { words } from '../util.js';
 export const RESERVED = [];
 const START = 'start_share';
-export const parameters = d => [{ id: START, name: `People who start with "${words((d.options?.[0]?.name || 'the first option').replace(/\s*\(.*/, ''), 24)}"`, unit: '%', min: 1, max: 99, start: 50, step: 1 }];
+export const parameters = d => [{ id: START, name: `People who start with “${words((d.options?.[0]?.name || 'the first option').replace(/\s*\(.*/, ''), 24)}”`, unit: '%', min: 1, max: 99, start: 50, step: 1 }];
 
 export function build(d, { c, used, names }) {
   const sides = c.ids(d.entities, 'side', used).slice(0, 2).map(e => ({ id: e.id, name: e.name, look: look(e.look) })), options = c.ids(d.options, 'option', used).map(o => ({ id: o.id, name: o.name }));

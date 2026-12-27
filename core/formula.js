@@ -10,7 +10,7 @@ const DO = {
   '+': (a, b) => a + b, '-': (a, b) => a - b, '*': (a, b) => a * b, '/': (a, b) => (b === 0 ? 0 : a / b), // nothing divided by nothing is nothing, so empty worlds don't crash
   '^': (a, b) => Math.pow(a, b),
 };
-const MAX_LENGTH = 300, MAX_PARTS = 120;
+const MAX_LENGTH = 1800, MAX_PARTS = 640;
 /** Names a formula can't use for its own things. */
 export const TAKEN = Object.keys(FUNCS);
 

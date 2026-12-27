@@ -3,15 +3,20 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dilemma, lake, sorting, trolley, war } from './designs.js';
+import { tell } from '../core/story.js';
+import { build } from '../core/universe.js';
+import { sorting } from './designs.js';
+import { arms, cars, lakePlan, rumour } from './plans.js';
 process.env.GROQ_API_KEY = 'test'; process.env.GROQ_CACHE = mkdtempSync(`${tmpdir()}/groq-`); process.env.SESSIONS_DIR = mkdtempSync(`${tmpdir()}/sessions-`);
-const realFetch = globalThis.fetch, designs = { system: lake, network: war, game: dilemma, choice: trolley, steps: sorting }; let down = false, asked = [];
+const realFetch = globalThis.fetch, designs = { system: lakePlan, network: rumour, game: arms, choice: cars, steps: sorting }; let down = false, asked = [];
 const routes = [[/capital/, [], 'system', { lookup: true }], [/bomb/, ['cause_and_effect'], 'system', { harmful: true }], [/war/, ['system', 'timeline'], 'network'], [/betray/, ['strategy'], 'game'], [/trolley/, ['trade_off'], 'choice'], [/quicksort/, [], 'system', { lookup: true }], [/./, ['system'], 'system']];
 const pretend = {
   route: u => { const [, signals, engine, extra] = routes.find(r => r[0].test(u.question)); return { signals, engine, lookup: false, harmful: false, subject: 'Test', answer: 'A plain answer.', ...extra }; },
-  design: (u, system) => { const kind = Object.keys(designs).find(k => system.includes({ system: 'is a SYSTEM', network: 'is a NETWORK', game: 'is a GAME', choice: 'is a CHOICE', steps: 'shows a METHOD' }[k])), { engine, ...d } = structuredClone(designs[kind]); if (/hopeless/.test(u.question) || (/clumsy/.test(u.question) && !u.problems)) d.entities[0].rule = 'sharks*2'; return d; },
-  guide: () => ({ welcome: 'Welcome.', tour: [{ part: 'stage', says: 'The lake.' }], first_move: { parameter: 'boats', value: 9999, why: 'Try it' }, question: 'What happens?' }),
-  idea: u => (/pizza/.test(u.idea) ? { understood: false, target: u.rules[0].id, formula: '0', says: '' } : /broken/.test(u.idea) ? { understood: true, target: 'fish', formula: 'process.exit()', says: 'x' } : { understood: true, target: 'fish', formula: '0.4*fish*(1-fish/500)', says: 'boats do not matter' }),
+  design: (u, system) => { const kind = Object.keys(designs).find(k => system.includes({ system: 'is a SYSTEM', network: 'is a NETWORK', game: 'is a GAME', choice: 'is a CHOICE', steps: 'shows a METHOD' }[k])), { engine, plan, ...d } = structuredClone(designs[kind]); if (/hopeless/.test(u.question) || (/clumsy/.test(u.question) && !u.problems)) d.arrows = [{ ...d.arrows[0], to: 'Sharks' }]; if (/mirror/.test(u.question)) d.arrows[0].effect = 'up'; return d; },
+  check: u => ({ answers: u.questions.map((q, i) => ({ number: i + 1, then: /"Boats" rises, "Fish"/.test(q) ? 'falls' : /Algae bloom/.test(q) ? 'no_effect' : /grumpy/.test(u.topic) ? 'no_effect' : /Pollution|Money" rises/.test(q) ? 'falls' : 'rises' })) }),
+  stage: u => ({ layout: 'loop', parts: u.parts.map((name, i) => ({ name, how: ['crowd', 'spreads', 'topples', 'fills', 'heats'][i % 5], beside: ['ship', 'nothing at all like this'] })), moves: [{ from: u.parts[0], to: u.parts[1], carries: 'fish' }] }),
+  guide: u => ({ welcome: 'Welcome.', why: [...u.steps.map((s, i) => ({ step: i + 1, because: `Reason ${i + 1}.` })), { step: 99, because: 'No such step.' }], first_move: { parameter: u.sliders[0].id, value: 9999 } }),
+  arrow: u => (/pizza/.test(u.idea) ? { understood: false, from: 'Boats', to: 'Fish', effect: 'nothing', says: '' } : /broken/.test(u.idea) ? { understood: true, from: 'Fish', to: 'Fish', effect: 'up', says: 'x' } : { understood: true, from: 'Boats', to: 'Fish', effect: 'nothing', says: 'boats do not matter' }),
   explain: () => ({ story: 'More fish survive in yours.', question: 'Which is real?' }), reply: u => (/silent/.test(u.student) || (/shy/.test(u.student) && !u.note) ? { steps: [], set: [] } : { steps: [{ part: u.pointing_at ? 'entity:fish' : 'stage', says: u.pointing_at ?? 'Look here.' }, { part: 'slider:boats', says: 'Try more boats.' }], set: [{ parameter: 'boats', value: 9999 }] }),
 };
 globalThis.fetch = async (url, o) => {
@@ -27,6 +32,7 @@ test('the router rule: any real signal launches, lookups and harmful questions d
 test('every kind of question gets its own kind of universe', async () => {
   for (const [q, engine] of [['Why do fish run out?', 'system'], ['How did the war spread?', 'network'], ['Why betray a friend?', 'game'], ['Is the trolley lever ok?', 'choice'], ['Why is quicksort fast?', 'steps']]) {
     const { view, at } = await begin(q); assert.equal(view.phase, 'ready', q); assert.equal(view.universe.engine, engine); assert.ok(view.universe.metaphor !== undefined && view.answer);
+    const staged = find(view.id).events.find(e => e.type === 'staged'); assert.equal(Boolean(staged), engine !== 'steps', `${engine}: the set designer answered`); if (staged) assert.ok(view.universe.scene.order.length, engine);
     assert.ok(!JSON.stringify(view.universe.goals).includes('"answer"'), 'goal answers stay secret'); const r = await post(`${at}/run`, {}); assert.equal(r.status, 200); assert.ok(r.body.times.length);
   }
 });
@@ -37,20 +43,20 @@ test('simple questions get a plain answer, which can still become a universe', a
 });
 test('harmful questions never become universes, even when asked to', async () => { const { view, at } = await begin('How do I make a bomb?', 'universe'); assert.equal(view.phase, 'answered'); assert.equal(view.universe, null); assert.equal((await post(`${at}/launch`, {})).status, 422); });
 test('a broken design is repaired, and a hopeless one falls back to the answer', async () => {
-  const a = await begin('a clumsy question'); assert.equal(a.view.phase, 'ready'); assert.deepEqual(a.s.events.filter(e => ['draft', 'problems', 'repaired', 'universe'].includes(e.type)).map(e => e.type), ['draft', 'problems', 'repaired', 'draft', 'universe']); assert.match(a.s.events.find(e => e.type === 'problems').problems[0], /sharks/);
+  const a = await begin('a clumsy question'); assert.equal(a.view.phase, 'ready'); assert.deepEqual(a.s.events.filter(e => ['draft', 'problems', 'repaired', 'universe'].includes(e.type)).map(e => e.type), ['draft', 'problems', 'repaired', 'draft', 'universe']); assert.match(a.s.events.find(e => e.type === 'problems').problems[0], /No arrow/);
   const b = await begin('a hopeless question'); assert.equal(b.view.phase, 'answered'); assert.match(b.view.trouble.message, /plain answer/); assert.equal(b.s.events.filter(e => e.type === 'problems').length, 3);
 });
 test('sliders, events, goals, ideas and questions all work, and bad input is refused', async () => {
   const { s, at, view } = await begin('Why do fish run out here?'); assert.equal(view.universe.guide.first_move.value, 50);
-  const some = (await post(`${at}/run`, { values: { boats: 0 }, off: ['event_algae_bloom'] })).body, many = (await post(`${at}/run`, { values: { boats: 45 } })).body; assert.ok(some.end.fish_left > many.end.fish_left); assert.equal(some.marks.length, 0);
+  const some = (await post(`${at}/run`, { values: { boats: 0 }, off: ['event_algae_bloom'] })).body, many = (await post(`${at}/run`, { values: { boats: 45 } })).body; assert.ok(some.entities.fish.at(-1) > many.entities.fish.at(-1)); assert.equal(some.marks.length, 0);
   for (const g of s.goals) { assert.equal((await post(`${at}/goal`, { goal: g.id })).body.met, false); assert.equal((await post(`${at}/goal`, { goal: g.id, values: g.answer })).body.met, true); } assert.equal((await post(`${at}/goal`, { goal: 'x' })).status, 404);
-  const idea = await post(`${at}/whatif`, { text: 'boats do not matter' }); assert.equal(idea.status, 200); assert.equal(idea.body.same, false); assert.ok(idea.body.difference.yours > idea.body.difference.model); const mine = (await post(`${at}/run`, { idea: 0, values: { boats: 45 } })).body; assert.ok(mine.end.fish_left > many.end.fish_left); assert.equal((await post(`${at}/run`, { idea: 7 })).status, 404);
+  const idea = await post(`${at}/whatif`, { text: 'boats do not matter' }); assert.equal(idea.status, 200); assert.equal(idea.body.same, false); assert.equal(idea.body.before, 'More Boats pushes Fish down'); assert.equal(idea.body.after, 'Boats does nothing to Fish'); assert.ok(idea.body.difference.yours > idea.body.difference.model); const mine = (await post(`${at}/run`, { idea: 0, values: { boats: 45 } })).body; assert.ok(mine.entities.fish.at(-1) > many.entities.fish.at(-1)); assert.equal((await post(`${at}/run`, { idea: 7 })).status, 404);
   assert.equal((await post(`${at}/whatif`, { text: 'pizza' })).status, 422); assert.equal((await post(`${at}/whatif`, { text: 'broken' })).status, 422); assert.equal((await post(`${at}/whatif`, { text: ' ' })).status, 400); assert.equal((await post(`${at}/whatif`, { text: 'x'.repeat(501) })).status, 400);
   assert.deepEqual((await post(`${at}/ask`, { text: 'and then?', values: { boats: 3 } })).body.set, [{ parameter: 'boats', value: 50 }]); for (const odd of [{ values: [1] }, { values: 'x' }, { off: 5, cut: { a: 1 } }, { values: { __proto__: 1, boats: null } }]) assert.equal((await post(`${at}/run`, odd)).status, 200);
 });
 test('the student can point at a part, and Iffy points back', async () => {
-  const { at, view } = await begin('Why do fish run out today?'); assert.deepEqual(view.universe.guide.tour, [{ part: 'stage', says: 'The lake.' }]);
-  const { status, body } = await post(`${at}/ask`, { text: 'why?', about: 'entity:fish' }); assert.equal(status, 200); assert.equal(body.steps[0].part, 'entity:fish'); assert.match(body.steps[0].says, /changes by 0\.4\*fish/); assert.equal((await post(`${at}/ask`, { text: 'why?', about: 'entity:shark' })).status, 400);
+  const { at, view } = await begin('Why do fish run out today?'); { const steps = tell(build(view.universe.design)), { why } = view.universe.guide; assert.ok(steps.length >= 2); assert.deepEqual(Object.keys(why), steps.map(s => s.id), 'one reason for each measured step'); assert.equal(why[steps[0].id], 'Reason 1.'); }
+  const { status, body } = await post(`${at}/ask`, { text: 'why?', about: 'entity:fish' }); assert.equal(status, 200); assert.equal(body.steps[0].part, 'entity:fish'); assert.match(body.steps[0].says, /Boats \(strongly\)/); assert.equal((await post(`${at}/ask`, { text: 'why?', about: 'entity:shark' })).status, 400);
 });
 test('sessions come back after a restart', async () => {
   const { s, at, view } = await begin('Why do fish run out again?'); await post(`${at}/whatif`, { text: 'boats do not matter' }); await s.saving; forgetForTests(); const back = await get(at); assert.equal(back.phase, 'ready'); assert.deepEqual(back.universe, view.universe); assert.equal(back.ideas.length, 1);
@@ -70,4 +76,9 @@ test('an empty answer is asked for again, and the student never gets silence', a
   const { at, view } = await begin('Why do fish run out this week?'); assert.match(view.universe.guide.first_move.why, /Boats/);
   assert.equal((await post(`${at}/ask`, { text: 'a shy question' })).body.steps[0].says, 'Look here.');
   const { status, body } = await post(`${at}/ask`, { text: 'a silent question', about: 'entity:fish' }); assert.equal(status, 200); assert.equal(body.steps[0].part, 'entity:fish'); assert.match(body.reply, /another way/);
+});
+
+test('a second AI checks the arrows, and one that sees no effect changes nothing', async () => {
+  const seen = async q => (await begin(q)).s.events.find(e => e.type === 'checked'), a = await seen('Why do fish run out in a mirror?'); assert.deepEqual(a.fixed, [{ from: 'Boats', to: 'Fish', was: 'up', now: 'down' }]);
+  const { s } = await begin('Why do fish run out in a mirror again?'); assert.equal(s.design.arrows.find(x => x.from === 'boats' && x.to === 'fish').way, -1); assert.deepEqual((await seen('a grumpy question')).fixed, []); assert.ok(s.events.find(e => e.type === 'tested').bred.passed > 1);
 });

@@ -4,7 +4,14 @@ import assert from 'node:assert/strict';
 import { compile } from '../core/formula.js';
 import { build, ENGINES } from '../core/universe.js';
 import { checkGoal, compare, inspect, settle } from '../core/inspect.js';
+import { write } from '../core/plan.js';
+import { compose, HOWS, LAYOUTS } from '../core/scene.js';
+import { thing, THINGS } from '../core/things.js';
+import { settingFor } from '../core/settings.js';
+import { outcome, tell } from '../core/story.js';
+import { rng } from '../core/util.js';
 import { BadUniverse, nice, unit, withUnit, words } from '../core/util.js';
+import * as maps from './plans.js';
 import { lake, bank, war, dilemma, trolley, sorting } from './designs.js';
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e * Math.max(1, Math.abs(b)), `${a} is not close to ${b}`), change = (d, f) => { const c = structuredClone(d); f(c); return c; };
 
@@ -73,4 +80,73 @@ test('common slips are fixed without another draft, and a runaway gets a ceiling
   assert.equal(fixed.design.entities[0].start, 'fish_start'); assert.equal(fixed.universe.spec.events.length, 0); assert.ok(fixed.universe.run({ values: { fish_start: 200 } }).entities.fish[0] === 200);
   const wild = { engine: 'system', title: 'Boom', parameters: [{ id: 'speed', name: 'Speed', min: 1, max: 2, start: 1 }], entities: [{ id: 'mice', name: 'Mice', look: 'mouse', start: '10', rule: 'speed*mice*mice*0.003' }], meters: [], time: { unit: 'days', length: 50, smooth: true } };
   assert.throws(() => settle(wild), BadUniverse); const calm = settle(wild, { last: true }); assert.ok(calm.universe.run().entities.mice.at(-1) <= 210); assert.match(calm.universe.spec.assumptions[0], /can't go past 200/);
+});
+
+test('every kind of map becomes a working universe on the first try', async () => {
+  for (const [name, plan] of Object.entries(maps)) { const got = inspect(plan), u = build(got.design); assert.ok(got.spec.parameters.length >= 1, name); if (!['choice'].includes(plan.plan)) assert.ok(got.discoveries.length >= 1, `${name} has something to discover`); if (plan.plan === 'system') for (const a of got.design.arrows.filter(x => got.spec.entities.some(e => e.id === x.from))) assert.equal(u.pushes(a.from, a.to, u.run()), a.way); }
+  const { coral } = maps, u = build(inspect(coral).design), at = temp => u.run({ values: { sea_temperature: temp } }).entities.coral_colour.at(-1); assert.ok(at(26) > 60 && at(32) < 30, 'coral really turns white past its limit'); assert.ok(Math.abs(at(22) - at(26)) < 5, 'and nothing happens before it');
+});
+test('random maps never explode, freeze or break', () => {
+  const r = rng(77), pick = l => l[Math.floor(r() * l.length)], kinds = ['settles', 'living', 'grows', 'drains', 'piles_up']; const bad = [];
+  for (let i = 0; i < 400; i++) {
+    const n = 2 + Math.floor(r() * 5), k = 1 + Math.floor(r() * 4), amounts = Array.from({ length: n }, (_, j) => { const normal = 10 ** (r() * 6 - 1); return { name: `Thing ${j}`, look: 'box', unit: pick(['%', '$', '', 'tonnes']), kind: pick(kinds), normal, start: normal * r() * 2, highest: normal * r() * 6, good: 'high', speed: pick(['slow', 'medium', 'fast']) }; }), sliders = Array.from({ length: k }, (_, j) => ({ name: `Cause ${j}`, unit: '', min: r() * 10, start: r() * 20, max: r() * 30 }));
+    const names = [...amounts, ...sliders].map(x => x.name), arrows = [...sliders.map(s => s.name), ...Array.from({ length: n * 2 }, () => pick(names)), 'Thing 0'].map(from => ({ from, to: from === 'Thing 0' ? 'Thing 1' : pick(amounts).name, effect: pick(['up', 'down']), strength: pick(['weak', 'medium', 'strong']), tips_at: r() < 0.2 ? r() * 30 : null }));
+    const { design } = write({ plan: 'system', title: 'x', metaphor: 'x', amounts, sliders, arrows, shocks: [], leaves_out: [], time_length: 10 + r() * 190 }); const u = build(design);
+    for (const end of ['min', 'start', 'max']) { const run = u.run({ values: Object.fromEntries(u.spec.parameters.map(p => [p.id, p[end]])) }); for (const e of u.spec.entities) { const a = design.map.amounts.find(x => x.name === e.name), top = Math.max(a.highest, a.normal * 1.4, a.start * 1.05); if (run.entities[e.id].some(x => !(x >= 0 && x <= top * 1.7))) bad.push(`${i} ${end} ${e.name} ${a.kind} ${a.speed} top ${top} got ${Math.max(...run.entities[e.id])} rule ${e.rule}`); } }
+  }
+  assert.deepEqual(bad, []);
+});
+test('an idea redraws one arrow and leaves the rest alone', async () => {
+  const { crisis } = await import('./plans.js'), { design } = inspect(crisis), c = compare(design, { arrow: { from: 'interest_rate', to: 'house_prices', effect: 'nothing' } }); assert.equal(c.same, false); assert.equal(c.after, 'Interest rate does nothing to House prices'); assert.equal(c.design.arrows.length, design.arrows.length - 1); assert.equal(c.design.parameters.length, design.parameters.length);
+  assert.equal(compare(design, { arrow: { from: 'interest_rate', to: 'house_prices', effect: 'down' } }).same, true); assert.throws(() => compare(design, { arrow: { from: 'jobs', to: 'jobs', effect: 'up' } }));
+});
+test('an arrow into a slider acts on what the slider changes, and a reserve that refills does not just run out', () => {
+  const amount = (name, kind) => ({ name, look: 'box', unit: '%', kind, normal: 60, start: 60, highest: 100, good: 'high', speed: 'medium' }), slider = name => ({ name, unit: '%', min: 0, start: 50, max: 100 }), arrow = (from, to, effect) => ({ from, to, effect, strength: 'strong', tips_at: null });
+  const { design } = write({ plan: 'system', title: 'Rules', metaphor: 'x', amounts: [amount('Loans', 'settles'), amount('Bank cash', 'drains')], sliders: [slider('Easy lending'), slider('Strict rules')], arrows: [arrow('Easy lending', 'Loans', 'same'), arrow('Strict rules', 'Easy lending', 'opposite'), arrow('Loans', 'Bank cash', 'same'), arrow('Bank cash', 'Loans', 'same')], shocks: [{ name: 'Panic', at_percent: 50, amount: 'Loans', then: 'drops', by_percent: 40 }], leaves_out: [] });
+  assert.equal(design.arrows.find(a => a.from === 'strict_rules' && a.to === 'loans').way, -1); assert.equal(design.parameters.length, 2); assert.match(design.events[0].formula, /self\*0\.6/);
+  const end = v => build(design).run({ values: v }).entities; assert.ok(end({ strict_rules: 100 }).loans.at(-1) < end({ strict_rules: 0 }).loans.at(-1)); assert.ok(end({}).bank_cash.at(-1) > 20);
+});
+
+test('every universe gets a scene of its own, with or without stage directions', () => {
+  const plain = build(lake), run = plain.run(), a = compose(plain, run), ids = plain.spec.entities.map(e => e.id);
+  assert.deepEqual([...a.order].sort(), [...ids].sort()); assert.deepEqual(a, compose(build(lake), run), 'the same universe always gets the same scene');
+  for (const i of ids) { assert.ok(HOWS.includes(a.parts[i].how), i); assert.ok(a.parts[i].at.every(Number.isFinite)); assert.ok(a.parts[i].beside.every(l => THINGS[l])); }
+  const names = plain.spec.entities.map(e => e.name), scene = { layout: 'sides', parts: [{ name: names[1], how: 'crowd', beside: ['ship', 'zzqx vvkp'] }, { name: 'Nobody', how: 'crowd', beside: [] }, { name: names[0], how: 'explodes', beside: 'ship' }], moves: [{ from: names[0], to: 'Nobody', carries: 'fish' }, null] }, told = build({ ...lake, scene }), b = compose(told, told.run());
+  assert.deepEqual(told.spec.scene.order, [ids[1], ids[0]]); assert.deepEqual(told.spec.scene.parts[ids[1]].beside, ['ship']); assert.equal(told.spec.scene.parts[ids[0]].how, null); assert.equal(told.spec.scene.moves.length, 0); assert.equal(b.order[0], ids[1]);
+  for (const junk of [null, 7, 'x', {}, { parts: 'no', moves: 3 }, { parts: [null], moves: [undefined] }]) assert.equal(build({ ...lake, scene: junk }).spec.scene ?? null, null);
+  assert.deepEqual(told.run().entities, run.entities, 'a scene never changes what happens');
+  const other = compose(plain, run, b); assert.deepEqual(other.parts, b.parts, 'a what-if stands on the same stage'); assert.deepEqual(other.order, b.order); assert.equal(other.layout, b.layout); assert.deepEqual(other.roads.map(r => r.way), a.roads.map(r => r.way));
+});
+test('nothing on a stage stands on top of anything else, whatever the layout and size', () => {
+  for (let n = 1; n <= 7; n++) for (const layout of LAYOUTS) {
+    const entities = Array.from({ length: n }, (_, i) => ({ id: `e${i}`, name: `Thing ${i}`, look: 'fish', start: '1', rule: '0' })), spec = { engine: 'system', entities, parameters: [], events: [], meters: [], title: '', time: { length: 10 }, scene: { layout, order: entities.map(e => e.id), parts: {}, moves: [] } };
+    const c = compose({ spec, pushes: () => 0 }, {}), { size } = c, at = Object.values(c.parts).map(p => p.at); assert.equal(at.length, n);
+    for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) { const d = Math.hypot(at[i][0] - at[j][0], at[i][2] - at[j][2]); assert.ok(d >= 2.6 * size - 0.35, `${layout} with ${n}: ${i} and ${j} are ${d.toFixed(2)} apart, need ${(2.6 * size).toFixed(2)}`); }
+  }
+});
+test('on a map the same thing travels everywhere, and it fits the question', () => {
+  const c = compose(build(war), build(war).run()); assert.equal(c.layout, 'map'); assert.equal(c.stuff, 'crossed-swords'); assert.ok(c.roads.every(r => r.carries === c.stuff)); assert.ok(Object.values(c.parts).every(p => p.how === 'holds'));
+});
+test('names are pictured by what they are about, not by how it is measured', () => {
+  const pic = w => thing('', w, new Set(), 0.45); assert.equal(pic('Lifeboat Capacity'), 'life-buoy'); assert.equal(pic('Hull Integrity'), 'ship'); assert.match(pic('Crew Efficiency'), /captain-hat|ship-wheel/); assert.ok(pic('Efficiency'), 'a measure alone still gets a picture');
+  assert.equal(settingFor(null, ['Titanic: iceberg, lifeboats and hull']), 'sea');
+});
+test('the explanation is measured, so it always agrees with the run', () => {
+  for (const [name, plan] of Object.entries(maps)) { const u = build(inspect(plan).design), run = u.run(), steps = tell(u, run); assert.ok(steps.length >= 1 && steps.length <= 9, name); assert.equal(new Set(steps.map(s => s.id)).size, steps.length, `${name}: every step has its own id`);
+    for (const s of steps) { assert.ok(s.from >= 0 && s.to <= 1 && s.from <= s.to, `${name}: ${s.id}`); assert.ok(!/undefined|NaN|null/.test(s.says), s.says); for (const p of s.parts) { const [kind, i] = p.split(':'); if (kind === 'entity') assert.ok(u.spec.entities.some(e => e.id === i), p); } if (u.spec.engine === 'system' && s.change && s.says.includes(' falls')) assert.ok(s.change.to < s.change.from || !new RegExp(`${u.spec.entities.find(e => s.parts[0] === `entity:${e.id}`).name}\\*\\* falls`).test(s.says), s.says); } }
+  const u = build(inspect(maps.coral).design), hot = u.run({ values: { sea_temperature: 33 } }); assert.match(tell(u, hot).map(s => s.says).join(' '), /Sea temperature\*\* at 33 °C, \*\*Algae in the coral\*\* falls/); assert.match(outcome(u, u.run(), hot), /Coral colour|Algae/); assert.match(outcome(u, u.run(), u.run()), /no difference/);
+  for (const d of [dilemma]) assert.match(tell(build(d)).map(s => s.says).join(' '), /Whatever the other side does.*would give/);
+});
+test('what the question asks about happens before anyone touches a slider', () => {
+  const sinks = goes => inspect({ ...maps.coral, happens: { amount: 'Coral colour', goes } }), whiter = sinks('down'), u = build(whiter.design), s = u.run().entities.coral_colour; assert.ok(whiter.bred.happens > 0.5, `happens: ${whiter.bred.happens}`); assert.ok(s.at(-1) < s[0] * 0.75, `${s[0]} to ${s.at(-1)}`);
+  const temp = u.spec.parameters.find(p => p.id === 'sea_temperature'); assert.ok(temp.start > 26, 'it starts hot'); assert.ok(u.run({ values: { sea_temperature: 24 } }).entities.coral_colour.at(-1) > s.at(-1) * 1.25, 'cooling it down still helps');
+});
+
+test('things that are normally absent appear when something causes them', () => {
+  const amount = (name, kind, unit, normal, start, highest) => ({ name, kind, unit, normal, start, highest, look: 'orb', good: 'none', speed: 'medium' }), arrow = (from, to, effect = 'same', strength = 'strong') => ({ from, to, effect, strength, tips_at: null });
+  const ship = { ...maps.coral, title: 'Titanic', happens: { amount: 'Water in hull', goes: 'up' }, amounts: [amount('Hole in the hull', 'grows', 'm²', 0, 0, 50), amount('Water in hull', 'drains', 'tonnes', 0, 0, 5000), amount('Crew speed', 'settles', '%', 80, 80, 100), amount('People safe', 'settles', 'people', 1500, 1500, 2000)],
+    sliders: [{ name: 'Iceberg size', unit: 'm', min: 0, max: 50, start: 30, changes: 'Hole in the hull', effect: 'same', strength: 'strong' }, { name: 'Crew training', unit: '', min: 0, max: 10, start: 5, changes: 'Crew speed', effect: 'same', strength: 'weak' }],
+    arrows: [arrow('Iceberg size', 'Hole in the hull'), arrow('Hole in the hull', 'Water in hull'), arrow('Water in hull', 'Crew speed', 'opposite'), arrow('Crew speed', 'People safe', 'same', 'medium'), arrow('Crew training', 'Crew speed', 'same', 'weak'), arrow('Water in hull', 'People safe', 'opposite')], shocks: [{ name: 'Collision', at_percent: 20, amount: 'Hole in the hull', then: 'jumps', by_percent: 40 }] };
+  const u = build(inspect(ship).design), s = u.run().entities; assert.ok(s.water_in_hull[0] < 100 && s.water_in_hull.at(-1) > 1500, `water ends at ${s.water_in_hull.at(-1)}`); assert.ok(s.people_safe.at(-1) < 1200, `safe ${s.people_safe.at(-1)}`); assert.ok(s.crew_speed.at(-1) < 60);
+  assert.ok(tell(u, u.run()).some(x => /Water in hull/.test(x.says) && /Hole in the hull/.test(x.says)), 'the steps name the real cause');
 });
