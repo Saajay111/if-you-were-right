@@ -2,6 +2,7 @@
 // Light models are good at causes and bad at equations. Every rule made here has a floor and a ceiling, points the way its
 // arrow points, and gives every slider something to do, so a universe can't explode, freeze or contradict its own map.
 import { settingFor } from './settings.js';
+import { kindOf, thing } from './things.js';
 import { BadUniverse, clamp, id, unit, words } from './util.js';
 
 const n4 = x => String(+Number(x).toPrecision(4)), num = (x, or) => (x !== null && x !== '' && Number.isFinite(Number(x)) ? Number(x) : or), list = x => (Array.isArray(x) ? x : []), sum = a => a.reduce((x, y) => x + y, 0);
@@ -9,7 +10,7 @@ export const KINDS = ['settles', 'living', 'grows', 'drains', 'piles_up'], STREN
 const FORCE = { weak: 0.5, medium: 1, strong: 2.3 };
 /** What a universe is bred on: how hard arrows push, how fast things react, how far from calm it starts, and how far the
     sliders start towards whatever the question says happened. */
-export const GENES = { gain: 1, speed: 1, nudge: 0, lean: 0 };
+export const GENES = { gain: 1, speed: 1, nudge: 0, lean: 0, rules: 2 };
 
 /** Give everything an id, and find things again by the names the AI uses for them, even when it's a little off. */
 function register() {
@@ -23,8 +24,8 @@ function register() {
     },
   };
 }
-/** A unit that only repeats the name ("Iceberg size: 30 size") says nothing. */
-const plainUnit = x => { const u = String(x.unit ?? '').trim(); return u && id(x.name).split('_').some(w => w === id(u) || `${w}s` === id(u) || w === `${id(u)}s`) ? '' : x.unit; };
+/** A unit that only repeats the name ("Iceberg size: 30 size") says nothing. Neither do "50 time steps" of war or "200 people" of wolves. */
+const plainUnit = x => { const u = String(x.unit ?? '').trim(); if (/^(time )?(steps?|ticks?)$/i.test(u) || (/^(people|persons?)$/i.test(u) && ['animal', 'fish', 'bug'].includes(kindOf(thing(x.look, x.name))))) return ''; return u && id(x.name).split('_').some(w => w === id(u) || `${w}s` === id(u) || w === `${id(u)}s`) ? '' : x.unit; };
 /** Sliders with sensible ends. A start outside its range, or at a dead end, is pulled in. */
 function sliders(plan, book) {
   return list(plan.sliders).slice(0, 5).map(p => { let min = num(p.min, 0), max = num(p.max, 100); if (min > max) [min, max] = [max, min]; if (max - min < 1e-9) max = min + 1; return book.add({ ...p, unit: plainUnit(p), min, max, start: clamp(num(p.start, (min + max) / 2), min, max) }, 'slider'); }).filter(Boolean);
@@ -50,13 +51,15 @@ function system(plan, genes) {
   // An arrow into a slider ("Strict rules lower Easy lending") can't work, because only the student moves sliders. It acts on whatever that slider changes instead.
   const drawn = list(plan.arrows).flatMap(a => { const s = book.find(a.to); return s?.what !== 'slider' ? [a] : list(plan.arrows).filter(b => book.find(b.from) === s && book.find(a.from) !== s).map(b => ({ ...b, from: a.from, effect: turned(a) === turned(b) ? 'up' : 'down', strength: 'medium', tips_at: null })); });
   const arrows = []; for (const a of drawn) { const from = book.find(a.from), to = book.find(a.to, 'amount'); if (!from || !to || from === to || arrows.some(x => x.from === from && x.to === to)) continue; arrows.push({ from, to, way: turned(a), strength: STRENGTHS.includes(a.strength) ? a.strength : 'medium', at: tip(a, from) }); if (arrows.length === 20) break; }
+  // What the question says happened has to be possible. Something that only ever runs out can't rise, and something that only ever grows can't fall. Threats and corruption don't fade away by themselves either.
+  const aim = goal(plan, book); for (const a of amounts) { const way = aim?.on === a ? aim.way : 0; if (genes.rules > 1 && (a.kind === 'drains' && (way > 0 || (a.good === 'low' && !way))) || genes.rules > 1 && way < 0 && ['grows', 'piles_up'].includes(a.kind)) a.kind = 'settles'; }
   for (const a of amounts) if (a.kind === 'drains' && arrows.some(x => x.to === a && x.way > 0)) a.kind = 'settles'; // something refills it, so it doesn't just run out
   if (!arrows.some(a => a.from.what === 'amount')) throw new BadUniverse('No arrow joins two amounts. Use the exact names of amounts in "from" and "to"');
   const used = knobs.filter(p => arrows.some(a => a.from === p)); if (!used.length) throw new BadUniverse('No arrow starts at a slider. Every slider needs an arrow to the amount it changes'); for (const p of knobs) if (!used.includes(p)) fixes.push(`Left out the slider "${p.name}", which pointed at nothing`);
   const kept = amounts.filter(a => arrows.some(x => x.from === a || x.to === a)), length = clamp(Math.round(num(plan.time_length, 60)), 10, 200), rate = x => n4((x * genes.speed) / length);
   const shocks = list(plan.shocks).slice(0, 2).map(s => ({ s, on: book.find(s.amount, 'amount') })).filter(x => x.on && kept.includes(x.on) && jolt(x.s));
   // The question asks why something happened, so it has to happen before anyone touches a slider. Leaning moves each slider's start towards causing it. "calm" stays the level at which a slider does nothing.
-  const aim = goal(plan, book), wayTo = p => { const seen = new Set([p]); let edge = [[p, 1]]; while (edge.length) { const next = []; for (const [x, w] of edge) for (const a of arrows) if (a.from === x && !seen.has(a.to)) { if (a.to === aim.on) return w * a.way; seen.add(a.to); next.push([a.to, w * a.way]); } edge = next; } return 0; };
+  const wayTo = p => { const seen = new Set([p]); let edge = [[p, 1]]; while (edge.length) { const next = []; for (const [x, w] of edge) for (const a of arrows) if (a.from === x && !seen.has(a.to)) { if (a.to === aim.on) return w * a.way; seen.add(a.to); next.push([a.to, w * a.way]); } edge = next; } return 0; };
   for (const p of used) { p.calm = p.start; const w = aim && genes.lean ? wayTo(p) * aim.way : 0; if (w) { const step = (p.max - p.min) / 20, to = w > 0 ? p.max : p.min; p.start = clamp(p.min + Math.round((p.start + genes.lean * 0.85 * (to - p.start) - p.min) / step) * step, p.min, p.max); } }
   // Someone has to make the first move. If everything would start calm, the amount that pushes the most starts out of balance.
   const calm = kept.every(a => ['settles', 'living'].includes(a.kind) && Math.abs(a.start - a.normal) < 0.04 * (a.normal || a.high)), pusher = [...kept].sort((a, b) => arrows.filter(x => x.from === b).length - arrows.filter(x => x.from === a).length)[0];
@@ -68,7 +71,7 @@ function system(plan, genes) {
     return `${a.way > 0 ? '+' : '-'}${a.at !== null ? `${n4(3 * FORCE[a.strength] * genes.gain)}/(1+exp(${n4(36 / (c.what === 'slider' ? c.max - c.min : c.high))}*(${n4(a.at)}-${c.id})))` : `${force}*${c.what === 'slider' ? `(${c.id}-${n4(calmAt)})/${n4(span)}` : `min(${c.id}/${n4(span)}-1,2.5)`}`}`;
   };
   const entities = kept.map(a => {
-    const mine = arrows.filter(x => x.to === a), push = mine.map(pushOf).join('').replace(/^\+/, '') || '0', fed = mine.filter(m => m.way > 0 && m.from.what === 'amount'), low = n4(unit(a.unit) === '%' && a.high <= 100 ? 0 : Math.max(0, a.normal - 2.5 * (a.high - a.normal))), x = a.id, H = n4(a.high), quick = { slow: 0.45, medium: 1, fast: 2.4 }[a.speed] ?? 1, grow = `(${push}-0.07*(${x}/${n4(a.normal)}-1))`;
+    const mine = arrows.filter(x => x.to === a), push = mine.map(pushOf).join('').replace(/^\+/, '') || '0', fed = mine.filter(m => m.way > 0 && m.from.what === 'amount'), low = n4(unit(a.unit) === '%' && a.high <= 100 ? 0 : Math.max(genes.rules > 1 && a.kind === 'settles' ? 0.12 * a.normal : 0, a.normal - 2.5 * (a.high - a.normal))), x = a.id, H = n4(a.high), quick = { slow: 0.45, medium: 1, fast: 2.4 }[a.speed] ?? 1, grow = `(${push}-0.07*(${x}/${n4(a.normal)}-1))`;
     const rule = a.kind === 'living' ? `${rate(22 * quick)}*${x}*min(${grow},${grow}*(1-${x}/${H}))` // growth slows to nothing at the ceiling, dying doesn't
       : a.kind === 'grows' ? `${rate(clamp(Math.log(a.high / Math.max(a.start, a.high / 200)), 0.8, 5) * quick)}*${x}*(1+${push})*(1-${x}/${H})`
       : a.kind === 'drains' ? `-${rate(1.6 * quick)}*${x}*max(0,1+${push})`
@@ -99,8 +102,8 @@ function network(plan, genes) {
   const flow = `if(from>${hard || (travels ? '0' : '3')},from*strength*${n4((travels ? 0.12 : 0.22) * genes.gain * genes.speed)}${speed},0)`, fade = `(${n4(travels ? 0.05 : 0.015)}${plus('fades_faster', s => `0.3*${s}`)}${plus('uses_up', s => `0.3*${s}`)})*self`;
   const change = travels ? `0.09*start${times('makes_more', s => `(0.1+1.8*${s})`)}-${fade}` : `inflow*(1-self/100)-${fade}`, good = ['high', 'low'].includes(plan.good) ? plan.good : 'none';
   const count = words(plan.count_name || (travels ? 'Total' : 'Places reached'), 34);
-  return { design: { engine: 'network', ...head(plan), unit: travels ? plan.unit : '%', limit: 100, moves: travels, parameters: knobs.filter(k => DOES.includes(k.does)).map(asParameter), entities: kept.map(p => ({ id: p.id, name: p.name, look: p.look, x: p.x, y: p.y, start: p.start })), links, flow, change,
-    meters: travels ? [{ id: 'all_of_it', name: count, unit: plan.unit, formula: 'total', good }, { id: 'the_gap', name: 'Gap between most and least', unit: plan.unit, formula: 'highest-lowest', good: 'none' }] : [{ id: 'reached', name: count, unit: '', formula: 'active', good }, { id: 'strength_now', name: 'Average strength', unit: '%', formula: 'average', good }], time: { unit: plan.time_unit, length: 40 } }, fixes: [] };
+  return { design: { engine: 'network', ...head(plan), unit: travels ? plainUnit(plan) : '%', limit: 100, moves: travels, parameters: knobs.filter(k => DOES.includes(k.does)).map(asParameter), entities: kept.map(p => ({ id: p.id, name: p.name, look: p.look, x: p.x, y: p.y, start: p.start })), links, flow, change,
+    meters: travels ? [{ id: 'all_of_it', name: count, unit: plainUnit(plan), formula: 'total', good }, { id: 'the_gap', name: 'Gap between most and least', unit: plainUnit(plan), formula: 'highest-lowest', good: 'none' }] : [{ id: 'reached', name: count, unit: '', formula: 'active', good }, { id: 'strength_now', name: 'Average strength', unit: '%', formula: 'average', good }], time: { unit: plan.time_unit, length: 40 } }, fixes: [] };
 }
 // ---------------------------------------------------------------- Options weighed on several concerns
 function choice(plan) {
@@ -120,6 +123,8 @@ function game(plan) {
 }
 // ---------------------------------------------------------------- Parts that each do a job
 export const ACTS = ['speeds_up', 'slows_down', 'more_comes_in', 'more_sent_back'];
+/** More agents or workers means more hands at that part, not more work arriving. */
+const HELPERS = /\b(agents?|workers?|staff|helpers?|servers?|machines?|teams?|robots?|lanes?|judges?|teachers?|doctors?|nurses?)\b/i, HARDER = /complex|strict|difficult|delay|distance|friction|resistance|damage/i;
 function machine(plan) {
   const book = register(), made = list(plan.parts).slice(0, 9).map(p => book.add(p, 'part')).filter(Boolean), knobs = sliders(plan, book), used = new Set(), fixes = []; if (made.length < 3) throw new BadUniverse('Give at least 3 parts with different names');
   const place = p => made.indexOf(p), links = []; let enter = book.find(plan.starts_at, 'part') ?? made[0], leave = book.find(plan.ends_at, 'part') ?? made.at(-1); if (enter === leave) leave = made.at(-1) === enter ? made[0] : made.at(-1);
@@ -130,7 +135,7 @@ function machine(plan) {
   for (const p of made) if (p !== leave && !reach(leave, 'b', 'a').has(p)) { const to = made.slice(place(p) + 1).find(x => reach(leave, 'b', 'a').has(x)) ?? leave; add(p, to, 'medium'); fixes.push(`Gave "${p.name}" a way out`); }
   // How far each part is along the way. A link to an earlier part sends things back.
   const far = new Map([[enter, 0]]); for (let i = 0; i < made.length; i++) for (const l of links) if (far.has(l.a) && !far.has(l.b)) far.set(l.b, far.get(l.a) + 1); for (const l of links) l.back = l.a === leave || far.get(l.b) < far.get(l.a); const onward = from => { const seen = new Set([from]); for (let grew = true; grew;) { grew = false; for (const l of links) if (!l.back && seen.has(l.a) && !seen.has(l.b)) { seen.add(l.b); grew = true; } } return seen; }; for (const l of links) if (!l.back && onward(l.b).has(l.a)) l.back = true; for (const l of links) if (l.back) l.w = Math.min(l.w, 1) * 0.7;
-  const act = knobs.map(k => ({ k, does: ACTS.includes(k.does) ? k.does : 'speeds_up', p: book.find(k.part, 'part') })).map(x => (['speeds_up', 'slows_down'].includes(x.does) && !x.p ? { ...x, does: 'more_comes_in' } : x)).map(x => { if (x.does !== 'more_sent_back') return x; const l = links.find(l => l.back && l.a === x.p) ?? links.find(l => l.back); return l ? { ...x, l } : { ...x, does: x.p ? 'slows_down' : 'more_comes_in' }; });
+  const act = knobs.map(k => { const p = book.find(k.part, 'part'), does = ACTS.includes(k.does) ? k.does : 'speeds_up'; return { k, p, does: does === 'more_comes_in' && p && (HELPERS.test(k.name) || p !== enter) ? (HARDER.test(k.name) ? 'slows_down' : 'speeds_up') : does }; }).map(x => (['speeds_up', 'slows_down'].includes(x.does) && !x.p ? { ...x, does: 'more_comes_in' } : x)).map(x => { if (x.does !== 'more_sent_back') return x; const l = links.find(l => l.back && l.a === x.p) ?? links.find(l => l.back); return l ? { ...x, l } : { ...x, does: x.p ? 'slows_down' : 'more_comes_in' }; });
   // Each part can just about keep up at the start, so whatever the student changes has a visible result.
   const share = (l, all = links.filter(x => x.a === l.a)) => l.w / (all.reduce((s, x) => s + x.w, 0) + (l.a === leave ? 1 : 0)); let load = new Map(made.map(p => [p, 0])); for (let i = 0; i < 200; i++) { const next = new Map(made.map(p => [p, p === enter ? 1 : 0])); for (const l of links) next.set(l.b, next.get(l.b) + load.get(l.a) * share(l)); load = next; }
   const COMES = 6, spare = { slow: 1.08, medium: 1.3, fast: 2 }, turn = (k, way, top = 2.2) => { used.add(k); const mid = (k.start - k.min) / (k.max - k.min); const m = way > 0 ? Math.min(0.95 / Math.max(mid, 0.01), top / Math.max(1 - mid, 0.01)) : -Math.min(0.82 / Math.max(1 - mid, 0.01), 2.2 / Math.max(mid, 0.01)); return `*(${n4(1 - m * mid)}${m < 0 ? '-' : '+'}${n4(Math.abs(m))}*${share_(k)})`; }; // 1 where the slider starts, close to nothing at one end, a lot at the other
@@ -153,7 +158,7 @@ const turned = a => (['down', 'opposite'].includes(a.effect) ? -1 : 1);
 /** How hard a sudden event hits, in percent: down for drops, up for jumps. */
 const jolt = s => (s.then ? (s.then === 'drops' ? -1 : 1) * Math.abs(num(s.by_percent, 40)) : num(s.change_percent, 0));
 /** Turn a plan into a design the engines can run. Anything that isn't a plan is already a design. */
-export function write(plan, genes = plan.genes) { if (!plan.plan) return { design: plan, fixes: [] }; genes = { ...GENES, ...genes }; // universes saved by older versions lack the newer genes
+export function write(plan, genes = plan.genes) { if (!plan.plan) return { design: plan, fixes: [] }; genes = { ...GENES, ...(plan.genes && { rules: 1 }), ...genes }; // universes saved by older versions keep the rules they were made with, so an idea is compared with the same model
   const { design, fixes } = WRITE[plan.plan](structuredClone(plan), genes); return { design: { ...design, map: { ...plan, genes } }, fixes }; }
 
 /** The student's idea is an arrow: this pushes that up, down or not at all. */

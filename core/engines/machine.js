@@ -5,10 +5,12 @@ import { clamp, id, unit as tidyUnit, words } from '../util.js';
 export const RESERVED = ['t', 'finished', 'inside', 'trip', 'arrive'];
 /** What a student's idea can do to a part. */
 export const MODES = ['missing', 'slow', 'normal', 'fast'];
+/** Something that only checks the work can be left out: the work still gets done, just less well. */
+const CHECKS = /\b(feedback|review|reviewer|check|checker|checking|quality|monitor|monitoring|critic|evaluat\w*|verif\w*|validat\w*|inspect\w*|audit\w*|test|tester|testing)\b/i;
 const PACE = { missing: 0, slow: 0.35, normal: 1, fast: 3 };
 
 export function build(d, { c, used, names }) {
-  const entities = c.ids(d.entities, 'part', used).map(e => ({ id: e.id, name: e.name, look: look(e.look), says: words(e.job, 150), vital: e.vital !== false, mode: MODES.includes(e.mode) ? e.mode : 'normal', power: c.formula(`Speed of "${e.id}"`, e.power, names) }));
+  const entities = c.ids(d.entities, 'part', used).map(e => ({ id: e.id, name: e.name, look: look(e.look), says: words(e.job, 150), vital: e.vital !== false && !CHECKS.test(e.name), mode: MODES.includes(e.mode) ? e.mode : 'normal', power: c.formula(`Speed of "${e.id}"`, e.power, names) }));
   c.need(entities.length >= 3 && entities.length <= 10, 'A machine needs 3 to 10 parts'); const at = new Map(entities.map((e, i) => [e.id, i])), seen = new Set();
   const links = (d.links ?? []).slice(0, 30).map(l => ({ from: id(l.from), to: id(l.to), share: c.formula(`Share of ${l.from} to ${l.to}`, l.share ?? l.strength ?? 1, names), back: Boolean(l.back) })).filter(l => { c.need(at.has(l.from) && at.has(l.to), `Link ${l.from} to ${l.to} uses a part that doesn't exist`); const k = `${l.from}-${l.to}`, ok = l.from !== l.to && !seen.has(k); seen.add(k); return ok; }).map(l => ({ id: `${l.from}-${l.to}`, ...l }));
   c.need(links.length >= 2, 'A machine needs at least 2 links'); const enter = id(d.enter), leave = id(d.leave); c.need(at.has(enter) && at.has(leave), 'A machine needs a part where things come in and a part where they leave');

@@ -146,20 +146,26 @@ export function checkGoal(u, goal, input) { const run = u.run(input), checks = g
 
 /** Everything the server needs before showing a universe. */
 export function inspect(design, options) {
-  if (design.plan) return breed(design); const s = settle(design, options); return { design: s.design, spec: s.universe.spec, fixes: s.fixes, discoveries: discover(s.universe), goals: setGoals(s.universe) };
+  if (design.plan) return breed(design, options); const s = settle(design, options); return { design: s.design, spec: s.universe.spec, fixes: s.fixes, discoveries: discover(s.universe), goals: setGoals(s.universe) };
 }
 /** Make a small family from one map, test every member, and keep the one with the most going on. */
 const FAMILY = [{}, { gain: 1.4 }, { gain: 0.75 }, { speed: 1.6 }, { gain: 1.4, speed: 1.5, nudge: 0.35 }, { gain: 1.7 }, { gain: 2.4 }, { gain: 3.2 }], LEANING = [{ lean: 0.5 }, { lean: 0.8, gain: 1.4 }, { lean: 1, gain: 1.7 }, { lean: 1, gain: 2.4, speed: 1.4 }];
-export function breed(plan, patience = 3500) {
+/** `tell` hears about each version as soon as it has run. */
+export function breed(plan, { last = false, patience = 3500, tell = () => {} } = {}) {
   const until = Date.now() + patience, made = []; let trouble = null, tried = 0;
   // A quick look at every member first: does the thing the question asks about really happen? The best ones get the full test.
   const quick = genes => { try { const { design } = write(plan, { ...GENES, ...genes }); return happens(design, build(design).run()); } catch { return null; } }, family = plan.happens && plan.plan === 'system' ? [...FAMILY, ...LEANING].map(g => ({ g, h: quick(g) ?? -1 })).sort((a, b) => Math.min(b.h, 0.8) - Math.min(a.h, 0.8)).slice(0, 8) : FAMILY.map(g => ({ g, h: 0 }));
   for (const { g: genes, h } of family) {
     if (made.length && Date.now() > until) break; if (['choice', 'game', 'machine'].includes(plan.plan) && tried) break; tried++;
-    try { const w = write(plan, { ...GENES, ...genes }), s = settle(w.design), found = discover(s.universe); made.push({ s, w, found, h, score: liveliness(s.universe, found) + 8 * Math.min(h, 0.8) }); } catch (e) { if (!(e instanceof BadUniverse)) throw e; trouble ??= e; }
+    try { const w = write(plan, { ...GENES, ...genes }), s = settle(w.design), found = discover(s.universe); made.push({ s, w, found, h, at: tried, score: liveliness(s.universe, found) + 8 * Math.min(h, 0.8) }); tell({ version: tried, of: family.length, ok: true }); } catch (e) { if (!(e instanceof BadUniverse)) throw e; trouble ??= e; tell({ version: tried, of: family.length, ok: false }); }
   }
   if (!made.length) throw trouble; const best = made.reduce((a, b) => (b.score > a.score + 0.05 ? b : a)), { s, w } = best;
-  return { design: s.design, spec: s.universe.spec, fixes: [...w.fixes, ...s.fixes], discoveries: best.found, goals: setGoals(s.universe), bred: { tried, passed: made.length, ...(plan.happens && { happens: +best.h.toFixed(2) }) } };
+  // A model where the opposite of the question happens would teach the wrong thing, however lively it is.
+  if (plan.happens && plan.plan === 'system' && best.h < (last ? -0.1 : 0.15)) {
+    const { amount, goes } = plan.happens, up = goes === 'up', on = s.universe.spec.entities.find(e => id(e.name) === id(amount)), into = (w.design.arrows ?? []).filter(a => a.to === on?.id), name = x => [...w.design.entities, ...w.design.parameters].find(e => e.id === x)?.name ?? x, list = way => into.filter(a => a.way === way).map(a => `"${name(a.from)}"`).join(', ') || 'nothing';
+    throw new BadUniverse(`The question says "${amount}" goes ${up ? 'up' : 'down'}, but in this plan it doesn't. What pushes it up: ${list(1)}. What pushes it down: ${list(-1)}. Add a strong arrow from the real cause that pushes "${amount}" ${up ? 'up (same)' : 'down (opposite)'}, make sure that cause really rises, and turn round any arrow that points the wrong way`);
+  }
+  return { design: s.design, spec: s.universe.spec, fixes: [...w.fixes, ...s.fixes], discoveries: best.found, goals: setGoals(s.universe), bred: { tried, passed: made.length, kept: best.at, ...(plan.happens && { happens: +best.h.toFixed(2) }) } };
 }
 /** More is happening when things move at the start, keep moving, tip over, and answer to every slider. */
 function liveliness(u, found) {

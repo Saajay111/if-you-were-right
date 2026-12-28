@@ -12,15 +12,6 @@ button { cursor: pointer; }
 .display { font-family: var(--display); font-weight: 600; letter-spacing: -.035em; word-spacing: .04em; line-height: 1.04; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
-/* ---------------------------------------------------------------- intro */
-.intro { position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #04050a; color: var(--cream); transition: opacity .45s ease; } .intro.gone { opacity: 0; pointer-events: none; }
-.intro canvas, .intro .arch { position: absolute; inset: 0; width: 100%; height: 100%; display: block; } .intro .arch { pointer-events: none; } .intro .arch path { stroke-dasharray: 1.2 2; stroke-dashoffset: 1.2; }
-.intro .matte { position: absolute; left: 0; right: 0; top: 0; height: 6vh; background: #000; transform: scaleY(0); transform-origin: 50% 0; } .intro .matte.low { top: auto; bottom: 0; transform-origin: 50% 100%; }
-.intro .count { position: absolute; left: 0; right: 0; top: 75.5vh; text-align: center; opacity: 0; font-family: var(--mono); } .intro .count b { display: block; font-weight: 400; font-size: clamp(17px, 1.5vw, 24px); letter-spacing: .3em; margin-right: -.3em; } .intro .count i { display: block; margin-top: 12px; font-style: normal; font-size: clamp(12px, .95vw, 15px); letter-spacing: .04em; color: #c9c6d6; }
-.intro .name { visibility: hidden; position: absolute; left: 0; right: 0; top: 77.6vh; text-align: center; } .intro .name p { margin: 0 -.26em 0 0; font-family: 'Bodoni Moda Variable', Didot, serif; font-weight: 500; font-variation-settings: 'opsz' 28; font-size: clamp(20px, min(4vw, 7.4vh), 78px); letter-spacing: .26em; line-height: 1.1; white-space: nowrap; } .intro .name p > span { display: inline-block; margin-right: .42em; } .intro .name p > span:last-child { margin-right: 0; } .intro .name p span span { display: inline-block; }
-.intro .name small { display: block; margin-top: 1.5vh; font: 400 clamp(12px, .95vw, 15px)/1.4 var(--mono); letter-spacing: .04em; color: #c9c6d6; }
-.intro .skip { position: absolute; z-index: 5; right: clamp(20px, 3.2vw, 56px); bottom: clamp(10px, 1.1vh, 14px); background: none; border: 0; font-size: 14px; font-weight: 500; color: #c9c6d6; padding: 8px 0; } .intro .skip:hover { color: #fff; } .intro .skip:focus-visible { outline-color: var(--cream); }
-
 /* ---------------------------------------------------------------- landing */
 .land { position: relative; min-height: 100vh; } .land::before { content: ''; position: absolute; inset: 0 0 auto; height: 150px; background: linear-gradient(var(--paper), transparent); pointer-events: none; }
 .land .bar { position: absolute; z-index: 10; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 22px clamp(20px, 5vw, 72px); }
@@ -41,7 +32,7 @@ button { cursor: pointer; }
 .land .subjects ul { list-style: none; margin: 44px 0 0; padding: 0; }
 .land .subjects li { display: grid; grid-template-columns: minmax(0, 11em) 1fr; gap: 20px; align-items: baseline; padding: 18px 0; border-top: 1px solid rgba(250,240,230,.18); font-size: clamp(19px, 1.9vw, 28px); font-weight: 500; letter-spacing: -.02em; }
 .land .subjects li span { font-size: 15px; font-weight: 400; letter-spacing: 0; color: #a9b0ff; }
-.land .end { text-align: center; padding-bottom: 14vh; }
+.land .end { text-align: center; padding-bottom: 0; overflow: hidden; } .land .passers { display: flex; height: clamp(250px, 40vh, 400px); margin: 4vh calc(50% - 50vw) 0; }
 .land .end h2 { margin: 0 auto; }
 .land .meet { border-top: 1px solid var(--line); overflow: hidden; padding-block: clamp(28px, 5vh, 52px); } .land .meet h2 { margin: 0 auto; text-align: center; }
 .meet .orbit { position: relative; height: clamp(560px, calc(100svh - 170px), 780px); max-width: 1240px; margin: 14px auto 0; }

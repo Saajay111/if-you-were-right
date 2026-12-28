@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import { actors, compose } from '@core/build.js';
 import { say } from '@core/story.js';
 import { nice } from '@core/util.js';
-import { clock } from '../clock';
 import { amount, PALETTE, useApp, useFocus } from '../store';
 import { at, Cargo, Flow, One, point, solid, Tag } from './bits';
 import { BODY } from './Bodies';
@@ -78,6 +77,7 @@ function Seat({ q, a, piece, s, gauge, color, stuff, angle, tilt, wait, hot, cro
     if (angle) { const t = base + angle.current, { R, y } = s.body; if (s.kind === 'wheel') g.current!.position.set(Math.cos(t) * R, y + Math.sin(t) * R, q.at[2]); else g.current!.position.set(Math.cos(t) * R, q.at[1] + (s.kind === 'orbit' && !CALM ? Math.sin(c.elapsedTime * 0.8 + base * 3) * 0.05 : 0), Math.sin(t) * R); } else if (tilt) g.current!.position.y = q.at[1] - Math.sign(q.at[0]) * tilt.current; else if (s.kind === 'tank' && !CALM) g.current!.position.y = q.at[1] + Math.sin(c.elapsedTime * 0.7 + q.at[0]) * 0.07;
     const m = ring.current!.material as THREE.MeshBasicMaterial; m.opacity += ((hot ? 0.6 + 0.25 * Math.sin(c.elapsedTime * 4) : 0) - m.opacity) * 0.12;
   });
+  useEffect(() => () => { document.body.style.cursor = ''; }, []); // a part can vanish while the pointer is on it
   const ask = (e: any) => { if (e.delta > 5) return; e.stopPropagation(); const n = e.nativeEvent; useApp.getState().hush(); set({ ask: { part: a.part, x: n.clientX, y: n.clientY } }); };
   return <group ref={g} position={q.at} {...point(a.part)} onClick={ask} onPointerOver={() => { document.body.style.cursor = 'pointer'; }} onPointerOut={() => { document.body.style.cursor = ''; }}>
     <Rise wait={wait}><group scale={q.s}>

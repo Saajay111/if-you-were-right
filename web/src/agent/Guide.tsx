@@ -11,7 +11,7 @@ const SIZE = 78, BUBBLE = 300;
 const find = (part: string) => { for (const el of document.querySelectorAll<HTMLElement>(`[data-part="${CSS.escape(part)}"]`)) { const r = el.getBoundingClientRect(); if (r.width && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth) return el; } return null; };
 /** Iffy. Follows the pointer, flies to whatever it's explaining, and answers right-clicks. */
 export function Guide() {
-  const { story, lines, line, mood, thinking, ask, offer, next, hush, askIffy, takeOffer, set, u, id } = useApp(), box = useRef<HTMLDivElement>(null), motion = useRef<Motion>({ vx: 0, vy: 0, lookX: 0, lookY: 0 }), mouse = useRef({ x: innerWidth * 0.5, y: innerHeight * 0.62, seen: false }), [side, setSide] = useState<'l' | 'r'>('r'), [up, setUp] = useState(false), [hold, setHold] = useState(false), now = lines[line];
+  const { story, lines, line, mood, thinking, ask, offer, next, hush, askIffy, takeOffer, set, u, id, refused } = useApp(), box = useRef<HTMLDivElement>(null), motion = useRef<Motion>({ vx: 0, vy: 0, lookX: 0, lookY: 0 }), mouse = useRef({ x: innerWidth * 0.5, y: innerHeight * 0.62, seen: false }), [side, setSide] = useState<'l' | 'r'>('r'), [up, setUp] = useState(false), [hold, setHold] = useState(false), now = lines[line];
   const live = useRef({ now, ask }); live.current = { now, ask };
   useEffect(() => { const f = (e: PointerEvent) => { mouse.current = { x: e.clientX, y: e.clientY, seen: true }; }; addEventListener('pointermove', f); return () => removeEventListener('pointermove', f); }, []);
   useEffect(() => { // bring the part into view before flying to it, and light it up while talking about it
@@ -23,7 +23,7 @@ export function Guide() {
     const go = (t: number) => {
       const dt = Math.min(0.05, (t - last) / 1000); last = t; const { now, ask } = live.current, edge = innerWidth; let tx = mouse.current.x + 20, ty = mouse.current.y + 18, focus = { x: mouse.current.x, y: mouse.current.y }, left = false;
       if (now) { const el = now.part === 'stage' ? null : find(now.part), r = el?.getBoundingClientRect(), s = document.querySelector('.stage')?.getBoundingClientRect(); if (r) { const right = r.right + SIZE + BUBBLE < edge; left = !right && r.left - SIZE - BUBBLE > 4; tx = right ? r.right + 4 : r.left - SIZE - 4; ty = r.top + r.height / 2 - SIZE / 2; focus = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } else if (s) { tx = s.left + s.width / 2 - SIZE / 2 - BUBBLE / 2; ty = s.top + s.height * 0.2; focus = { x: tx + SIZE / 2, y: ty + 400 }; } }
-      else if (!ask) { const c = document.querySelector('.card')?.getBoundingClientRect(); if (c && tx + SIZE > c.left && tx < c.right && ty < c.bottom) tx = c.left - SIZE - 6; } // using a card shouldn't mean reading around Iffy
+      else if (!ask) { const c = document.querySelector('.card')?.getBoundingClientRect(); if (c && tx + SIZE > c.left && tx < c.right && ty < c.bottom) { if (c.left > SIZE + 10) tx = c.left - SIZE - 6; else ty = c.bottom + 6; } } // using a card shouldn't mean reading around Iffy
       if (ask && !now) { tx = ask.x - SIZE - 6; ty = ask.y - 30; focus = { x: ask.x + 100, y: ask.y }; }
       tx = Math.min(innerWidth - SIZE - 4, Math.max(4, tx)); ty = Math.min(innerHeight - SIZE - 4, Math.max(4, ty));
       if (calm) { x = tx; y = ty; } else { const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let i = 0; i < n; i++) { vx += ((tx - x) * 90 - vx * 15) * h; vy += ((ty - y) * 90 - vy * 15) * h; x += vx * h; y += vy * h; } }
@@ -34,7 +34,7 @@ export function Guide() {
   }, []);
   return (
     <>
-      <div className="iffy" ref={box} style={{ width: SIZE, height: SIZE }}>
+      <div className="iffy" ref={box} hidden={!u && (thinking || (Boolean(id) && !refused))} style={{ width: SIZE, height: SIZE }}>
         <Iffy3D mood={thinking ? (mood === 'working' ? 'working' : 'thinking') : mood} motion={motion} />
         <div aria-live="polite">{now && <div className={`bubble ${side} ${up ? 'up' : ''}`} key={`${id}-${line}-${now.says}`} onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}>
           <p className={now.why ? 'head' : ''}><Bold text={now.says} /></p>{now.why && <p>{now.why}</p>}

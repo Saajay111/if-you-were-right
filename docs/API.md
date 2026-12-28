@@ -64,9 +64,11 @@ Each has `n`, `at` and `type`.
 | `designing` | `engine, attempt` | |
 | `draft` | `title, metaphor, entities, parameters, arrows` | Pieces appearing |
 | `checked` | `by, checked, fixed: [{ from, to, was, now }]` | A second AI turning an arrow round |
+| `trial` | `attempt, version, of, ok` | One version was run |
+| `planned` | `what, structures, by` | Iffy has decided what to build. Comes while others are still checking and testing |
 | `problems` | `problems, repair` | The universe cracking |
 | `repaired` | | It mending |
-| `tested` | `fixes, bred: { tried, passed }, discoveries, goals` | |
+| `tested` | `fixes, bred: { tried, passed, kept }, discoveries, goals` | |
 | `staged` | `what, structures, by` | Iffy has decided what to build. Missing if the AI was busy |
 | `universe` | `universe` | The big reveal |
 | `guide` | `guide` | |

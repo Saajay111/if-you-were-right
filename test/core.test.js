@@ -164,3 +164,21 @@ test('an idea still works in a universe saved before the newer genes existed', (
   const { design } = inspect(maps.crisis), { lean, ...older } = design.map.genes, saved = structuredClone(design); saved.map.genes = older; const a = design.arrows.find(x => design.entities.some(e => e.id === x.from));
   const r = compare(saved, { arrow: { from: a.from, to: a.to, effect: 'nothing' } }); assert.ok(r.design.entities.length && !/NaN/.test(JSON.stringify(r.design)));
 });
+
+test('what the question says happened really happens, and a plan that does the opposite is sent back', async () => {
+  const { breed } = await import('../core/inspect.js'), { BadUniverse } = await import('../core/util.js'), A = (name, kind, normal, highest, good) => ({ name, kind, look: 'flag', unit: '%', normal, start: normal, highest, good, speed: 'medium' }), arrow = (from, to, effect, strength = 'medium') => ({ from, to, effect, strength, tips_at: null });
+  const rome = { plan: 'system', title: 'Rome', metaphor: 'x', time_unit: 'years', time_length: 100, amounts: [A('Stability', 'settles', 80, 100, 'high'), A('Threats', 'drains', 20, 80, 'low'), A('Army', 'settles', 80, 100, 'high'), A('Corruption', 'drains', 15, 60, 'low')], happens: { amount: 'Threats', goes: 'up' }, arrows: [arrow('Threats', 'Stability', 'opposite'), arrow('Stability', 'Army', 'same'), arrow('Army', 'Threats', 'opposite'), arrow('Corruption', 'Stability', 'opposite'), arrow('Recruiting', 'Army', 'same'), arrow('Honesty', 'Corruption', 'opposite')], sliders: [{ name: 'Recruiting', unit: '%', min: 0, start: 50, max: 100 }, { name: 'Honesty', unit: '%', min: 0, start: 50, max: 100 }], shocks: [{ name: 'Invasion', at_percent: 30, amount: 'Threats', then: 'jumps', by_percent: 40 }], leaves_out: [] };
+  const got = breed(rome), run = build(got.design).run(); assert.ok(got.bred.happens > 0.2); assert.ok(run.entities.threats.at(-1) > 20); assert.ok(run.entities.stability.at(-1) < 80);
+  const stuck = { ...rome, amounts: [A('Stability', 'settles', 50, 100, 'high'), { ...A('Trade', 'grows', 20, 100, 'high') }, A('Army', 'settles', 50, 100, 'high')], happens: { amount: 'Stability', goes: 'down' }, sliders: [{ name: 'Recruiting', unit: '%', min: 0, start: 50, max: 100 }], arrows: [arrow('Trade', 'Stability', 'same', 'strong'), arrow('Trade', 'Army', 'same'), arrow('Recruiting', 'Army', 'same')], shocks: [] };
+  assert.throws(() => breed(stuck), e => e instanceof BadUniverse && /"Stability" goes down/.test(e.message) && /pushes it up: "Trade"/.test(e.message) && /pushes it down: nothing/.test(e.message)); assert.throws(() => breed(stuck, { last: true }), BadUniverse);
+});
+test('a part that only checks can be left out, and more workers means more hands', async () => {
+  const { write } = await import('../core/plan.js'), { agents } = await import('./plans.js'), plan = structuredClone(agents), last = plan.parts.at(-1); plan.parts[2] = { ...plan.parts[2], needed: true }; const was = plan.parts[2].name; const named = JSON.parse(JSON.stringify(plan).replaceAll(was, 'Quality check')); named.parts[2].needed = true;
+  const u = build(write(named).design), check = u.spec.entities.find(e => e.name === 'Quality check'); assert.equal(check.vital, false); const without = u.run({ off: [check.id] }).end.done; assert.ok(without > 0 && without < u.run().end.done);
+  const more = structuredClone(agents); more.sliders = [{ name: 'Number of agents', unit: 'agents', min: 1, start: 4, max: 10, part: more.parts[2].name, does: 'more_comes_in' }]; const d = write(more).design; assert.doesNotMatch(String(d.arrive), /number_of_agents/); assert.ok(d.entities.some(e => /number_of_agents/.test(e.power)), 'it speeds that part up'); assert.ok(last);
+});
+
+test('units that make no sense are left out', async () => {
+  const { write } = await import('../core/plan.js'), p = structuredClone(maps.wolves); for (const a of p.amounts) a.unit = 'people'; const d = write(p).design, u = n => d.entities.find(e => n.test(e.name)).unit;
+  assert.equal(u(/wolves/i), ''); const s = structuredClone(maps.silk); s.unit = 'time steps'; assert.equal(write(s).design.unit, '');
+});

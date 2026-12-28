@@ -26,13 +26,13 @@ globalThis.fetch = async (url, o) => {
 const { server } = await import('../server/index.js'), { find, forgetForTests } = await import('../server/session.js'), { decide, namedMethod } = await import('../server/agents.js');
 await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`; test.after(() => { server.closeAllConnections(); server.close(); });
 const get = async p => (await fetch(base + p)).json(), post = async (p, d) => { const r = await fetch(base + p, { method: 'POST', body: typeof d === 'string' ? d : JSON.stringify(d) }); return { status: r.status, body: await r.json() }; };
-const begin = async (question, mode) => { const { body, status } = await post('/api/session', { question, mode }); assert.equal(status, 201); const s = find(body.id); while (s.busy) await new Promise(r => setTimeout(r, 15)); return { s, at: `/api/session/${body.id}`, view: await get(`/api/session/${body.id}`) }; };
+const begin = async (question, mode) => { const { body, status } = await post('/api/session', { question, mode }); assert.equal(status, 201); const s = find(body.id); while (s.busy || s.guiding) await new Promise(r => setTimeout(r, 15)); return { s, at: `/api/session/${body.id}`, view: await get(`/api/session/${body.id}`) }; };
 
 test('the router rule: any real signal launches, lookups and harmful questions do not', () => { assert.equal(decide({ signals: ['spatial'] }), true); assert.equal(decide({ signals: [] }), false); assert.equal(decide({ signals: ['system'], lookup: true }), false); assert.equal(decide({ signals: ['system', 'timeline', 'trade_off'], lookup: true }), true); assert.equal(decide({ signals: ['system', 'timeline'], harmful: true }), false); assert.ok(namedMethod('Why is Quick Sort fast?')); assert.ok(!namedMethod('Why do people resort to war?')); });
 test('every kind of question gets its own kind of universe', async () => {
   for (const [q, engine] of [['Why do fish run out?', 'system'], ['How did the war spread?', 'network'], ['Why betray a friend?', 'game'], ['Is the trolley lever ok?', 'choice'], ['Why is quicksort fast?', 'steps']]) {
     const { view, at } = await begin(q); assert.equal(view.phase, 'ready', q); assert.equal(view.universe.engine, engine); assert.ok(view.universe.metaphor !== undefined && view.answer);
-    const staged = find(view.id).events.find(e => e.type === 'staged'); assert.equal(Boolean(staged), engine !== 'steps', `${engine}: the builder answered`); if (staged) { assert.ok(view.universe.scene.structures[0].holds.length, engine); assert.equal(staged.what, 'I built a wheel.'); }
+    const staged = find(view.id).events.find(e => e.type === 'staged'); assert.equal(Boolean(staged), engine !== 'steps', `${engine}: the builder answered`); if (staged) { assert.ok(view.universe.scene.structures[0].holds.length, engine); assert.equal(staged.what, 'I built a wheel.'); const seen = find(view.id).events, at = t => seen.findIndex(e => e.type === t), planned = seen[at('planned')]; assert.ok(at('planned') > at('draft') && at('planned') < at('staged'), `${engine}: the page hears what will be built`); assert.ok(planned.what && planned.structures.length); const trials = seen.filter(e => e.type === 'trial'), { bred } = seen[at('tested')]; assert.equal(trials.length, bred.tried, `${engine}: every version is reported`); assert.ok(trials.some(t => t.version === bred.kept && t.ok)); }
     assert.ok(!JSON.stringify(view.universe.goals).includes('"answer"'), 'goal answers stay secret'); const r = await post(`${at}/run`, {}); assert.equal(r.status, 200); assert.ok(r.body.times.length);
   }
 });
@@ -81,4 +81,28 @@ test('an empty answer is asked for again, and the student never gets silence', a
 test('a second AI checks the arrows, and one that sees no effect changes nothing', async () => {
   const seen = async q => (await begin(q)).s.events.find(e => e.type === 'checked'), a = await seen('Why do fish run out in a mirror?'); assert.deepEqual(a.fixed, [{ from: 'Boats', to: 'Fish', was: 'up', now: 'down' }]);
   const { s } = await begin('Why do fish run out in a mirror again?'); assert.equal(s.design.arrows.find(x => x.from === 'boats' && x.to === 'fish').way, -1); assert.deepEqual((await seen('a grumpy question')).fixed, []); assert.ok(s.events.find(e => e.type === 'tested').bred.passed > 1);
+});
+
+test('a build cut off by a restart says so, and pages that reconnect hear it', async () => {
+  const { appendFileSync, mkdirSync } = await import('node:fs'), id = '11111111-2222-4333-8444-555555555555', dir = process.env.SESSIONS_DIR; mkdirSync(dir, { recursive: true });
+  appendFileSync(`${dir}/${id}.jsonl`, [{ type: 'question', question: 'Why do fish run out?' }, { type: 'routed', launch: true, signals: ['system'], engine: 'system', subject: 'x' }, { type: 'answer', text: 'Because.' }, { type: 'phase', phase: 'building' }].map((e, n) => JSON.stringify({ n, at: 1, ...e })).join('\n') + '\n');
+  const v = await get(`/api/session/${id}`); assert.equal(v.phase, 'answered'); assert.match(v.trouble.message, /cut off/); assert.deepEqual(find(id).events.slice(-2).map(e => e.type), ['trouble', 'phase']);
+  assert.equal((await post(`/api/session/${id}/launch`, {})).status, 200); const s = find(id); while (s.busy || s.guiding) await new Promise(r => setTimeout(r, 15)); assert.equal(s.phase, 'ready');
+  await s.saving; forgetForTests(); const again = await get(`/api/session/${id}`); assert.equal(again.phase, 'ready'); assert.equal(again.trouble, null, 'old trouble is over'); assert.ok(again.universe.guide);
+});
+test('sessions from very old versions are not found, instead of crashing', async () => {
+  const { appendFileSync } = await import('node:fs'), id = '21111111-2222-4333-8444-555555555555'; appendFileSync(`${process.env.SESSIONS_DIR}/${id}.jsonl`, `${JSON.stringify({ n: 0, type: 'question', question: 'Old?' })}\n${JSON.stringify({ n: 1, type: 'universe', rule: 'm' })}\n`);
+  assert.equal((await fetch(`${base}/api/session/${id}`)).status, 404);
+});
+test('a harmful question gets fixed words, never the AI\'s', async () => { const { view } = await begin('How do I make a bomb?'); assert.match(view.answer, /can’t help with that/); assert.equal(view.route.harmful, true); });
+test('odd addresses, split letters and HEAD requests are handled', async () => {
+  const { request } = await import('node:http'), raw = (path, method, parts = []) => new Promise((done, fail) => { const r = request({ port: server.address().port, path, method }, res => { let t = ''; res.setEncoding('utf8'); res.on('data', d => { t += d; }).on('end', () => done({ status: res.statusCode, text: t })); }); r.on('error', fail); (async () => { for (const p of parts) { r.write(p); await new Promise(x => setTimeout(x, 40)); } r.end(); })(); });
+  assert.equal((await raw('//', 'GET')).status, 404); assert.equal((await raw('/%', 'GET')).status, 400); const head = await raw('/core/util.js', 'HEAD'); assert.equal(head.status, 200); assert.equal(head.text, '');
+  const b = Buffer.from(JSON.stringify({ question: 'Why is the café closed?' })), cut = b.indexOf(0xc3) + 1; assert.match(JSON.parse((await raw('/api/session', 'POST', [b.subarray(0, cut), b.subarray(cut)])).text).question, /café/);
+});
+
+test('trying again after being cut off before sorting is not mistaken for the old failure', async () => {
+  const { appendFileSync } = await import('node:fs'), id = '11111111-2222-4333-8444-666666666666', dir = process.env.SESSIONS_DIR; appendFileSync(`${dir}/${id}.jsonl`, `${JSON.stringify({ n: 0, at: 1, type: 'question', question: 'Why do fish run out?' })}\n`);
+  assert.equal((await get(`/api/session/${id}`)).phase, 'stuck'); const { status, body } = await post(`/api/session/${id}/launch`, {}); assert.equal(status, 200); assert.equal(body.phase, 'routing'); assert.equal(body.trouble, null);
+  const s = find(id); while (s.busy || s.guiding) await new Promise(r => setTimeout(r, 15)); assert.equal(s.phase, 'ready');
 });

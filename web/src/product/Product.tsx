@@ -3,7 +3,6 @@ import { Guide } from '../agent/Guide';
 import { IffyMark } from '../agent/IffyMark';
 import { tick } from './clock';
 import { Controls, Time, type Open } from './Controls';
-import { Making } from './Making';
 import { Start } from './Start';
 import { useApp } from './store';
 import { hit } from './worlds/bits';
@@ -26,7 +25,7 @@ export function Product() {
         {panel === 'questions' && <><button className="shade" aria-label="Close your questions" onClick={() => setPanel(null)} /><div className="drawer"><Asked /></div></>}
         {error && <p className="oops" role="alert">{error}<button className="quiet" onClick={() => set({ error: null })}>Close</button></p>}
       </main>
-        : <><nav className="rail" aria-label="Your questions"><a className="brand" href="#"><IffyMark />If You Were Right</a><button className="new" onClick={fresh}>New question</button><Asked /></nav>{id && !refused ? <Making /> : <Start key={refused?.question ?? error ?? ''} />}</>}
+        : <><nav className="rail" aria-label="Your questions"><a className="brand" href="#"><IffyMark />If You Were Right</a><button className="new" onClick={fresh}>New question</button><Asked /></nav><Start key={refused?.question ?? ((!id && error) || '')} /></>}
       <Guide />
     </div>
   );

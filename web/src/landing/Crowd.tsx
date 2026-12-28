@@ -38,6 +38,7 @@ const CSS = `
 .rch .pw.done .ok{transform:scale(1)}
 .rch .tip{position:absolute;z-index:4;left:0;top:0;pointer-events:none;will-change:transform}
 .rch .tip .cen{top:auto;bottom:0}
+@media(max-width:700px){.rch .tip .tbox{max-width:calc(100vw - 20px);height:auto;min-height:36px;white-space:normal}}
 .rch .tbox{position:relative;display:flex;align-items:center;gap:8px;height:36px;padding:0 13px 0 7px;border-radius:12px;background:var(--panel);border:1px solid rgba(11,13,23,.08);box-shadow:0 18px 40px -16px rgba(11,13,23,.42),0 2px 6px -2px rgba(11,13,23,.12);font-size:13px;font-weight:600;white-space:nowrap;transform:scale(0);transform-origin:50% 100%}
 .rch .tbox::after{content:"";position:absolute;left:50%;bottom:-5px;width:9px;height:9px;margin-left:-5px;background:var(--panel);border-right:1px solid rgba(11,13,23,.08);border-bottom:1px solid rgba(11,13,23,.08);transform:rotate(45deg)}
 .rch .tbox.reply{font-weight:500}
@@ -48,7 +49,8 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){.rch *{animation:none!important;transition:none!important}}
 `;
 
-export function Crowd({ data = DATA }: { data?: Reach[] }) {
+/** `quiet` is just people walking by, without Iffy and the questions. */
+export function Crowd({ data = DATA, quiet = false }: { data?: Reach[]; quiet?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -62,39 +64,46 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
 
     const fx = $(".fx") as HTMLCanvasElement, g = fx.getContext("2d")!, dpr = Math.min(devicePixelRatio || 1, 2);
     let W = root.clientWidth, H = root.clientHeight, BH = H;
-    const size = () => { W = root.clientWidth; H = BH = root.clientHeight; fx.width = W * dpr; fx.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); };
+    let filled = 0; const size = () => { W = root.clientWidth; H = BH = root.clientHeight; fx.width = W * dpr; fx.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); if (filled && Math.abs(W - filled) > 80) fill(); };
     size();
-    const ro = new ResizeObserver(size); ro.observe(root);
+    const ro = new ResizeObserver(size);
 
     /* the accent comes from the theme, so the beams match the background */
     const AC = getComputedStyle(root).getPropertyValue("--ac").trim() || "43,36,255", COL = `rgb(${AC})`, al = (o: number) => `rgba(${AC},${o})`;
-    const BY = 56, TOP = 0, K = Math.min(1.3, Math.max(0.72, H / 560));
+    const BY = 56, TOP = 0;
 
     /* the crowd: people without a question yet stay faded; farther away = lighter */
     const crowd = $(".crowd"), P: any[] = [];
     crowd.innerHTML = "";
     const fade = (p: any) => `blur(${Math.max(0, 0.9 - p.depth * 1.6).toFixed(2)}px) contrast(${(0.5 + 0.45 * p.depth).toFixed(2)}) brightness(${(1 / (0.75 + 0.22 * p.depth)).toFixed(2)})`;
-    function place(p: any, anywhere: boolean) {
-      p.t = 42 + rnd() * 38; p.depth = (p.t - 42) / 38; p.w = (122 + p.depth * 112) * K; p.h = p.w * 1.35;
-      p.dir = rnd() < 0.5 ? 1 : -1; p.speed = 108 / (12 + rnd() * 26); p.x = anywhere ? -4 + rnd() * 108 : p.dir > 0 ? -10 : 110;
-      p.v = 1; p.state = "walk"; p.reached = false; p.ph = rnd() * 6.283; p.f = 1.5 + p.speed * 0.22; p.bob = 0; p.px = (p.x / 100) * W;
-      p.el.className = "pw"; p.el.style.cssText = `top:${p.t.toFixed(2)}%;width:${p.w.toFixed(1)}px;height:${p.h.toFixed(1)}px;z-index:${p.t | 0}`;
-      p.img.src = PEEPS[(rnd() * PEEPS.length) | 0]; p.img.style.filter = fade(p); p.img.style.transform = `scaleX(${p.dir})`;
+    /* Rows of people. Everyone in a row walks the same way at the same pace, so no holes open up. The rows further back curve up at both sides, like seats round a stage, and leave the middle to Iffy. */
+    const ROWS = quiet ? [0.2, 0.47, 0.74, 1] : [0, 0.17, 0.34, 0.52, 0.7, 0.86, 1], FIRST = quiet ? 46 : 36, LAST = quiet ? 86 : 84, BANK = quiet ? 0.1 : 0.17;
+    let turn = (rnd() * PEEPS.length) | 0; const bag = PEEPS.map((p) => [rnd(), p] as const).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
+    function dressUp(p: any) {
+      p.v = 1; p.lag = 0; p.state = "walk"; p.reached = false; p.el.className = "pw"; p.el.style.zIndex = p.z; p.img.src = bag[turn++ % bag.length]; p.img.style.filter = fade(p); p.img.style.transform = `scaleX(${p.dir})`;
     }
-    for (let i = 0; i < 42; i++) {
-      const el = document.createElement("div");
-      el.innerHTML = '<div class="pe"><div class="hp"><img alt="" draggable="false" decoding="async"><i class="ok"><svg viewBox="0 0 24 24"><path fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></i></div></div>';
-      crowd.appendChild(el);
-      const p = { el, pe: el.firstChild as HTMLElement, hp: el.firstChild!.firstChild as HTMLElement, img: el.querySelector("img")! };
-      place(p, true); P.push(p);
+    function fill() {
+      filled = W; P.length = 0; crowd.innerHTML = ""; for (const s of S) { s.p = null; s.box.style.transform = "scale(0)"; }
+      const K = Math.min(1.3, Math.max(quiet ? 0.62 : 0.72, H / 560));
+      ROWS.forEach((depth, r) => {
+        const w = (112 + depth * 118) * K, step = ((w * (0.92 - 0.2 * depth)) / W) * 100, n = Math.ceil((100 + (w / W) * 130) / step), dir = r % 2 ? 1 : -1, speed = (3 + rnd() * 1.1) * Math.min(1, 1100 / W + 0.25);
+        for (let i = 0; i < n; i++) {
+          const el = document.createElement("div");
+          el.innerHTML = '<div class="pe"><div class="hp"><img alt="" draggable="false" decoding="async"><i class="ok"><svg viewBox="0 0 24 24"><path fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></svg></i></div></div>';
+          crowd.appendChild(el);
+          const p: any = { el, pe: el.firstChild, hp: el.firstChild!.firstChild, img: el.querySelector("img"), depth, t: FIRST + (LAST - FIRST) * depth + (rnd() - 0.5) * 2.4, w: w * (0.95 + rnd() * 0.1), z: 10 + r * 10 + (i % 3), dir, speed, span: n * step, x: 50 - (n * step) / 2 + (i + 0.5 + (rnd() - 0.5) * 0.3) * step, ph: rnd() * 6.283, f: 1.7 + rnd() * 0.5, bob: 0, up: 0, px: 0 };
+          p.h = p.w * 1.35; p.px = (p.x / 100) * W; el.style.cssText = `top:${p.t.toFixed(2)}%;width:${p.w.toFixed(1)}px;height:${p.h.toFixed(1)}px`; dressUp(p); P.push(p);
+        }
+      });
     }
-    const head = (p: any) => [p.px, TOP + (BH * p.t) / 100 - p.h / 2 + p.h * 0.3 + p.bob];
+    const head = (p: any) => [p.px, TOP + (BH * p.t) / 100 - p.h / 2 + p.h * 0.3 + p.bob - p.up];
 
     /* three reaches can be in the air at once */
     const S: any[] = [0, 1, 2].map(() => {
       const tip = document.createElement("div"); tip.className = "tip"; tip.innerHTML = '<div class="cen"><div class="tbox"></div></div>'; root.appendChild(tip);
       return { tip, box: tip.querySelector(".tbox"), p: null };
     });
+    fill(); ro.observe(root);
     const btile = $(".btile"), cbox = $(".cbox"), clab = $(".cbox .lab"), ctxt = $(".cbox .txt");
     let comp: any = null;
     const pop = (el: HTMLElement, on: boolean) => {
@@ -113,7 +122,7 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
     function pick() {
       const act = S.filter((s) => s.p).map((s) => s.p.px), cx = W / 2;
       const ok = (p: any) => {
-        if (p.state !== "walk" || p.reached || p.depth < 0.3) return false;
+        if (p.state !== "walk" || p.reached || p.depth < 0.35) return false;
         const f = p.px + ((p.dir * p.speed) / 100) * W * 2.4;
         return p.px > W * 0.13 && p.px < W * 0.87 && f > W * 0.1 && f < W * 0.9 && Math.abs(p.px - cx) > 120 && act.every((a) => Math.abs(a - p.px) > 400);
       };
@@ -124,7 +133,7 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
       const s = S.find((s) => !s.p); if (!s) { nextAt = now + 0.2; return; }
       const p = pick(); if (!p) { nextAt = now + 0.3; return; }
       s.p = p; s.d = data[di++ % data.length]; s.t0 = now; s.st = 0; s.ly = 0; nextAt = now + 2.4;
-      p.state = "locked"; p.el.style.zIndex = 200; p.img.style.filter = "none"; p.img.style.transform = `scaleX(${p.dir}) scale(1.07)`;
+      p.state = "locked"; p.el.style.zIndex = p.z + 5; /* in front of their own row, still behind the next */ p.img.style.filter = "none"; p.img.style.transform = `scaleX(${p.dir}) scale(1.07)`;
     }
     const planet = (x: number, y: number, rot: number, sc: number) => {
       g.save(); g.translate(x, y); g.rotate(rot * 0.4 - 0.35); g.scale(sc, sc); g.globalAlpha = 1; g.setLineDash([]); g.shadowColor = al(0.55); g.shadowBlur = 16; g.fillStyle = "#2b24ff"; g.beginPath(); g.arc(0, 0, 11, 0, 6.2832); g.fill(); g.shadowBlur = 0;
@@ -170,12 +179,12 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
     function tick(now: number, dt: number, draw: boolean) {
       mx += (tmx - mx) * Math.min(1, dt * 4);
       for (const p of P) {
-        const tv = p.state === "walk" ? 1 : p.state === "locked" ? 0.45 : 0; p.v += (tv - p.v) * Math.min(1, dt * 5);
-        p.x += p.dir * p.speed * p.v * dt; if ((p.x > 111 || p.x < -11) && p.state === "walk") place(p, false);
-        const s = Math.sin(now * Math.PI * p.f + p.ph); p.bob = -Math.abs(s) * (1.5 + 2.5 * p.depth) * p.v; p.px = (p.x / 100) * W - mx * p.depth * W * 0.02;
-        if (draw) p.pe.style.transform = `translate3d(${(p.px - p.w / 2).toFixed(1)}px,${(-p.h / 2 + p.bob).toFixed(1)}px,0) rotate(${(s * 0.7 * p.v).toFixed(2)}deg)`;
+        const tv = p.state === "walk" ? (p.lag > 0.2 ? 1.7 : 1) : p.state === "locked" ? 0.45 : 0; p.v += (tv - p.v) * Math.min(1, dt * 5); p.lag += p.speed * (1 - p.v) * dt; /* whoever stopped catches up, so the row stays even */
+        p.x += p.dir * p.speed * p.v * dt; if (Math.abs(p.x - 50) > p.span / 2 && p.state === "walk" && p.dir * (p.x - 50) > 0) { p.x -= p.dir * p.span; dressUp(p); }
+        const s = Math.sin(now * Math.PI * p.f + p.ph); p.bob = -Math.abs(s) * (1.5 + 2.5 * p.depth) * p.v; p.px = (p.x / 100) * W - mx * p.depth * W * 0.02 + Math.sin(now * 0.3 + p.ph) * p.w * 0.07; const far = Math.min(1.2, Math.abs(p.px / W - 0.5) * 2); p.up = far * far * BH * BANK * (1 - p.depth);
+        if (draw) p.pe.style.transform = `translate3d(${(p.px - p.w / 2).toFixed(1)}px,${(-p.h / 2 + p.bob - p.up).toFixed(1)}px,0) rotate(${(s * 0.7 * p.v).toFixed(2)}deg)`;
       }
-      if (now >= nextAt) start(now);
+      if (!quiet && now >= nextAt) start(now);
       if (draw) g.clearRect(0, 0, W, H);
       for (const s of S) {
         if (!s.p) continue; const a = now - s.t0, p = s.p, d = s.d;
@@ -185,12 +194,12 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
         if (s.st < 4 && a >= 3.75) { s.st = 4; p.state = "read"; p.reached = true; p.img.style.filter = `drop-shadow(0 0 14px ${al(0.6)})`; hop(p); }
         if (s.st < 5 && a >= 4.45) { s.st = 5; flip(s); }
         if (s.st < 6 && a >= 6) { s.st = 6; bump(1.1); p.el.classList.add("done"); }
-        if (s.st < 7 && a >= 6.7) { s.st = 7; pop(s.box, false); p.state = "walk"; p.el.style.zIndex = p.t | 0; p.img.style.transform = `scaleX(${p.dir})`; p.img.style.filter = `drop-shadow(0 0 8px ${al(0.45)})`; }
+        if (s.st < 7 && a >= 6.7) { s.st = 7; pop(s.box, false); p.state = "walk"; p.el.style.zIndex = p.z; p.img.style.transform = `scaleX(${p.dir})`; p.img.style.filter = `drop-shadow(0 0 8px ${al(0.45)})`; }
         if (a >= 7.1) { s.p = null; continue; }
         if (draw) {
           const [hx, hy] = head(p); s.hx = hx; s.ty = hy - p.h * 0.21 - 14;
           let lift = 0; for (const o of S) if (o !== s && o.p && o.t0 < s.t0 && Math.abs(o.hx - hx) < 350 && Math.abs(o.ty - s.ty) < 46) lift = -46; /* two bubbles never sit on each other */
-          s.ly += (lift - s.ly) * Math.min(1, dt * 8); s.tip.style.transform = `translate(${hx.toFixed(1)}px,${(s.ty + s.ly).toFixed(1)}px)`; drawReach(s, a, now, hx, hy);
+          s.ly += (lift - s.ly) * Math.min(1, dt * 8); const half = s.box.offsetWidth / 2 + 8, cx = half * 2 > W ? W / 2 : Math.max(half, Math.min(W - half, hx)); /* the whole bubble stays on the page */ s.tip.style.transform = `translate(${cx.toFixed(1)}px,${(s.ty + s.ly).toFixed(1)}px)`; drawReach(s, a, now, hx, hy);
         }
       }
       if (comp) { const L = comp.d.line, n = Math.ceil(Math.min(1, (now - comp.t0) / 0.8) * L.length); if (n !== comp.n) { comp.n = n; ctxt.textContent = L.slice(0, n); } }
@@ -198,7 +207,7 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
 
     let raf = 0, eye: IntersectionObserver | null = null;
     if (frozen) { /* screenshots and reduced motion: run until a universe is in the air, then hold that frame */
-      let i = 0; for (; i < 1500; i++) { tick(i / 60, 1 / 60, false); if (i > 420 && S.filter((s) => s.p).length > 1 && S.some((s) => s.p && i / 60 - s.t0 > 3.32 && i / 60 - s.t0 < 3.4)) break; }
+      let i = 0; for (; i < 1500; i++) { tick(i / 60, 1 / 60, false); if (quiet || (i > 420 && S.filter((s) => s.p).length > 1 && S.some((s) => s.p && i / 60 - s.t0 > 3.32 && i / 60 - s.t0 < 3.4))) break; }
       tick(i / 60, 0, true);
     } else {
       animate(btile, { scale: [0, 1] }, { type: "spring", stiffness: 300, damping: 16, delay: 0.6 });
@@ -213,15 +222,15 @@ export function Crowd({ data = DATA }: { data?: Reach[] }) {
       cancelAnimationFrame(raf); eye?.disconnect(); ro.disconnect(); removeEventListener("pointermove", onMove);
       S.forEach((s) => s.tip.remove()); crowd.innerHTML = "";
     };
-  }, [data]);
+  }, [data, quiet]);
 
   return (
     <div ref={ref} className="rch" aria-hidden="true">
       <style>{CSS}</style>
       <div className="crowd" />
       <canvas className="fx" />
-      <div className="beacon"><div className="btile"><IffyMark /></div></div>
-      <div className="compose"><div className="cen"><div className="cbox"><span className="lab" /><span className="txt" /><i className="caret" /></div></div></div>
+      <div className="beacon" hidden={quiet}><div className="btile"><IffyMark /></div></div>
+      <div className="compose" hidden={quiet}><div className="cen"><div className="cbox"><span className="lab" /><span className="txt" /><i className="caret" /></div></div></div>
     </div>
   );
 }
