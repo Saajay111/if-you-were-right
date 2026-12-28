@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { compile } from '../core/formula.js';
 import { build, ENGINES } from '../core/universe.js';
 import { checkGoal, compare, inspect, settle } from '../core/inspect.js';
-import { write } from '../core/plan.js';
+import { redraw, write } from '../core/plan.js';
 import { actors, compose, HOWS, KINDS, KIT } from '../core/build.js';
 import { thing, THINGS } from '../core/things.js';
 import { settingFor } from '../core/settings.js';
@@ -149,6 +149,12 @@ test('the explanation is measured, so it always agrees with the run', () => {
 test('what the question asks about happens before anyone touches a slider', () => {
   const sinks = goes => inspect({ ...maps.coral, happens: { amount: 'Coral colour', goes } }), whiter = sinks('down'), u = build(whiter.design), s = u.run().entities.coral_colour; assert.ok(whiter.bred.happens > 0.5, `happens: ${whiter.bred.happens}`); assert.ok(s.at(-1) < s[0] * 0.75, `${s[0]} to ${s.at(-1)}`);
   const temp = u.spec.parameters.find(p => p.id === 'sea_temperature'); assert.ok(temp.start > 26, 'it starts hot'); assert.ok(u.run({ values: { sea_temperature: 24 } }).entities.coral_colour.at(-1) > s.at(-1) * 1.25, 'cooling it down still helps');
+});
+
+test('good things that crash start at a healthy level, even if the AI starts them at zero', () => {
+  const zero = { ...maps.crisis, amounts: maps.crisis.amounts.map(a => (a.name === 'Risky loans' ? a : { ...a, normal: 0, start: 0 })) }, { fixes } = write(zero), kept = inspect(zero).design, u = build(kept), r = u.run({}); assert.equal(fixes.filter(f => /usual level/.test(f)).length, 4);
+  for (const e of u.spec.entities.filter(e => e.name !== 'Risky loans')) { const a = r.entities[e.id]; assert.ok(a[0] > 0, `${e.name} starts at zero`); assert.ok(Math.min(...a) < a[0] * 0.97, `${e.name} never falls`); }
+  const yours = build(redraw(kept, { from: 'risky_loans', to: 'bank_strength', effect: 'nothing' }).design).run({}); for (const e of u.spec.entities) near(yours.entities[e.id][0], r.entities[e.id][0]); // a student's idea starts from the same place
 });
 
 test('things that are normally absent appear when something causes them', () => {

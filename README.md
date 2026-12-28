@@ -1,17 +1,17 @@
-# If You Were Right
+# Stranger Worlds
 
 Ask about anything complicated, and get a small universe you can play with until it makes sense.
 
 "Why did World War 1 spread so fast?" becomes a map of alliances you can cut. "Is it ok to push one person to save five?" becomes a scale you tip with your own priorities. Simple questions, like the capital of France, just get an answer.
 
-Then comes the part that gives it its name: **say how you think it works**, and your idea becomes a rule in a second universe that runs beside the first. You see exactly where the two disagree.
+Then comes the most important part: **say how you think it works**, and your idea becomes a rule in a second universe that runs beside the first. You see exactly where the two disagree.
 
 ## What you see
 1. **Intro:** plays by itself for about 6 seconds. One dot becomes a ring, the ring is woven into a star, and it all folds back into one dot that opens into the landing page. Escape ends it early.
 2. **Landing page:** what this is, with a crowd at the bottom getting their questions answered, and Iffy in the middle of everything it can do.
 3. **The product:** ask a question, and it becomes a session. Simple questions are turned away with their answer.
 
-You can speak instead of typing, with the microphone button. Chrome sends the sound to Google to turn it into words. Iffy, the agent, follows your pointer. Right-click anything to ask about it, and Iffy flies to each part as it explains. Click a part to see what it is for, change it, ask about it, or take it away and see what breaks.
+Iffy explains everything out loud, with a voice that's already on your computer, and there is a mute button. You can speak instead of typing, with the microphone button. Chrome sends the sound to Google to turn it into words. Iffy, the agent, follows your pointer. Right-click anything to ask about it, and Iffy flies to each part as it explains. Click a part to see what it is for, change it, ask about it, or take it away and see what breaks.
 
 ## Run it
 Needs Node 22 or newer and a Groq key. The first start installs and builds the page, which needs internet.

@@ -49,8 +49,7 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){.rch *{animation:none!important;transition:none!important}}
 `;
 
-/** `quiet` is just people walking by, without Iffy and the questions. */
-export function Crowd({ data = DATA, quiet = false }: { data?: Reach[]; quiet?: boolean }) {
+export function Crowd({ data = DATA }: { data?: Reach[] }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,14 +76,14 @@ export function Crowd({ data = DATA, quiet = false }: { data?: Reach[]; quiet?: 
     crowd.innerHTML = "";
     const fade = (p: any) => `blur(${Math.max(0, 0.9 - p.depth * 1.6).toFixed(2)}px) contrast(${(0.5 + 0.45 * p.depth).toFixed(2)}) brightness(${(1 / (0.75 + 0.22 * p.depth)).toFixed(2)})`;
     /* Rows of people. Everyone in a row walks the same way at the same pace, so no holes open up. The rows further back curve up at both sides, like seats round a stage, and leave the middle to Iffy. */
-    const ROWS = quiet ? [0.2, 0.47, 0.74, 1] : [0, 0.17, 0.34, 0.52, 0.7, 0.86, 1], FIRST = quiet ? 46 : 36, LAST = quiet ? 86 : 84, BANK = quiet ? 0.1 : 0.17;
+    const ROWS = [0, 0.17, 0.34, 0.52, 0.7, 0.86, 1], FIRST = 36, LAST = 84, BANK = 0.17;
     let turn = (rnd() * PEEPS.length) | 0; const bag = PEEPS.map((p) => [rnd(), p] as const).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
     function dressUp(p: any) {
       p.v = 1; p.lag = 0; p.state = "walk"; p.reached = false; p.el.className = "pw"; p.el.style.zIndex = p.z; p.img.src = bag[turn++ % bag.length]; p.img.style.filter = fade(p); p.img.style.transform = `scaleX(${p.dir})`;
     }
     function fill() {
       filled = W; P.length = 0; crowd.innerHTML = ""; for (const s of S) { s.p = null; s.box.style.transform = "scale(0)"; }
-      const K = Math.min(1.3, Math.max(quiet ? 0.62 : 0.72, H / 560));
+      const K = Math.min(1.3, Math.max(0.72, H / 560));
       ROWS.forEach((depth, r) => {
         const w = (112 + depth * 118) * K, step = ((w * (0.92 - 0.2 * depth)) / W) * 100, n = Math.ceil((100 + (w / W) * 130) / step), dir = r % 2 ? 1 : -1, speed = (3 + rnd() * 1.1) * Math.min(1, 1100 / W + 0.25);
         for (let i = 0; i < n; i++) {
@@ -184,7 +183,7 @@ export function Crowd({ data = DATA, quiet = false }: { data?: Reach[]; quiet?: 
         const s = Math.sin(now * Math.PI * p.f + p.ph); p.bob = -Math.abs(s) * (1.5 + 2.5 * p.depth) * p.v; p.px = (p.x / 100) * W - mx * p.depth * W * 0.02 + Math.sin(now * 0.3 + p.ph) * p.w * 0.07; const far = Math.min(1.2, Math.abs(p.px / W - 0.5) * 2); p.up = far * far * BH * BANK * (1 - p.depth);
         if (draw) p.pe.style.transform = `translate3d(${(p.px - p.w / 2).toFixed(1)}px,${(-p.h / 2 + p.bob - p.up).toFixed(1)}px,0) rotate(${(s * 0.7 * p.v).toFixed(2)}deg)`;
       }
-      if (!quiet && now >= nextAt) start(now);
+      if (now >= nextAt) start(now);
       if (draw) g.clearRect(0, 0, W, H);
       for (const s of S) {
         if (!s.p) continue; const a = now - s.t0, p = s.p, d = s.d;
@@ -207,7 +206,7 @@ export function Crowd({ data = DATA, quiet = false }: { data?: Reach[]; quiet?: 
 
     let raf = 0, eye: IntersectionObserver | null = null;
     if (frozen) { /* screenshots and reduced motion: run until a universe is in the air, then hold that frame */
-      let i = 0; for (; i < 1500; i++) { tick(i / 60, 1 / 60, false); if (quiet || (i > 420 && S.filter((s) => s.p).length > 1 && S.some((s) => s.p && i / 60 - s.t0 > 3.32 && i / 60 - s.t0 < 3.4))) break; }
+      let i = 0; for (; i < 1500; i++) { tick(i / 60, 1 / 60, false); if (i > 420 && S.filter((s) => s.p).length > 1 && S.some((s) => s.p && i / 60 - s.t0 > 3.32 && i / 60 - s.t0 < 3.4)) break; }
       tick(i / 60, 0, true);
     } else {
       animate(btile, { scale: [0, 1] }, { type: "spring", stiffness: 300, damping: 16, delay: 0.6 });
@@ -222,15 +221,15 @@ export function Crowd({ data = DATA, quiet = false }: { data?: Reach[]; quiet?: 
       cancelAnimationFrame(raf); eye?.disconnect(); ro.disconnect(); removeEventListener("pointermove", onMove);
       S.forEach((s) => s.tip.remove()); crowd.innerHTML = "";
     };
-  }, [data, quiet]);
+  }, [data]);
 
   return (
     <div ref={ref} className="rch" aria-hidden="true">
       <style>{CSS}</style>
       <div className="crowd" />
       <canvas className="fx" />
-      <div className="beacon" hidden={quiet}><div className="btile"><IffyMark /></div></div>
-      <div className="compose" hidden={quiet}><div className="cen"><div className="cbox"><span className="lab" /><span className="txt" /><i className="caret" /></div></div></div>
+      <div className="beacon"><div className="btile"><IffyMark /></div></div>
+      <div className="compose"><div className="cen"><div className="cbox"><span className="lab" /><span className="txt" /><i className="caret" /></div></div></div>
     </div>
   );
 }

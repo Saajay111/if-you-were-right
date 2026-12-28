@@ -10,7 +10,7 @@ export const KINDS = ['settles', 'living', 'grows', 'drains', 'piles_up'], STREN
 const FORCE = { weak: 0.5, medium: 1, strong: 2.3 };
 /** What a universe is bred on: how hard arrows push, how fast things react, how far from calm it starts, and how far the
     sliders start towards whatever the question says happened. */
-export const GENES = { gain: 1, speed: 1, nudge: 0, lean: 0, rules: 2 };
+export const GENES = { gain: 1, speed: 1, nudge: 0, lean: 0, rules: 3 };
 
 /** Give everything an id, and find things again by the names the AI uses for them, even when it's a little off. */
 function register() {
@@ -54,6 +54,11 @@ function system(plan, genes) {
   // What the question says happened has to be possible. Something that only ever runs out can't rise, and something that only ever grows can't fall. Threats and corruption don't fade away by themselves either.
   const aim = goal(plan, book); for (const a of amounts) { const way = aim?.on === a ? aim.way : 0; if (genes.rules > 1 && (a.kind === 'drains' && (way > 0 || (a.good === 'low' && !way))) || genes.rules > 1 && way < 0 && ['grows', 'piles_up'].includes(a.kind)) a.kind = 'settles'; }
   for (const a of amounts) if (a.kind === 'drains' && arrows.some(x => x.to === a && x.way > 0)) a.kind = 'settles'; // something refills it, so it doesn't just run out
+  // Trade, jobs and trust can't crash if they start at nothing. A good thing that something pushes down was there to begin with, and so was whatever depends on it.
+  const lost = a => genes.rules > 2 && a.absent && a.kind === 'settles' && a.good !== 'low', dropped = a => list(plan.shocks).some(x => jolt(x) < 0 && book.find(x.amount, 'amount') === a), pushed = (a, way, what) => arrows.some(x => x.to === a && x.way === way && x.from.what === what), lifted = new Set(amounts.filter(a => lost(a) && (list(plan.lifted).includes(a.name) || dropped(a) || (a.good === 'high' && (pushed(a, -1, 'amount') || (pushed(a, -1, 'slider') && !pushed(a, 1, 'slider')))))));
+  for (let more = true; more;) { more = false; for (const a of amounts) if (lost(a) && a.good === 'high' && !lifted.has(a) && !pushed(a, 1, 'slider') && arrows.some(x => x.to === a && x.way > 0 && lifted.has(x.from))) { lifted.add(a); more = true; } }
+  plan.lifted = [...lifted].map(a => a.name); // remembered, so a student's idea starts from the same place
+  for (const a of lifted) { if (a.start < 0.1 * a.high) a.start = n4(0.7 * a.high); a.normal = n4(0.7 * a.high); a.absent = false; fixes.push(`"${a.name}" starts at its usual level instead of zero`); }
   if (!arrows.some(a => a.from.what === 'amount')) throw new BadUniverse('No arrow joins two amounts. Use the exact names of amounts in "from" and "to"');
   const used = knobs.filter(p => arrows.some(a => a.from === p)); if (!used.length) throw new BadUniverse('No arrow starts at a slider. Every slider needs an arrow to the amount it changes'); for (const p of knobs) if (!used.includes(p)) fixes.push(`Left out the slider "${p.name}", which pointed at nothing`);
   const kept = amounts.filter(a => arrows.some(x => x.from === a || x.to === a)), length = clamp(Math.round(num(plan.time_length, 60)), 10, 200), rate = x => n4((x * genes.speed) / length);
@@ -159,7 +164,7 @@ const turned = a => (['down', 'opposite'].includes(a.effect) ? -1 : 1);
 const jolt = s => (s.then ? (s.then === 'drops' ? -1 : 1) * Math.abs(num(s.by_percent, 40)) : num(s.change_percent, 0));
 /** Turn a plan into a design the engines can run. Anything that isn't a plan is already a design. */
 export function write(plan, genes = plan.genes) { if (!plan.plan) return { design: plan, fixes: [] }; genes = { ...GENES, ...(plan.genes && { rules: 1 }), ...genes }; // universes saved by older versions keep the rules they were made with, so an idea is compared with the same model
-  const { design, fixes } = WRITE[plan.plan](structuredClone(plan), genes); return { design: { ...design, map: { ...plan, genes } }, fixes }; }
+  const own = structuredClone(plan), { design, fixes } = WRITE[plan.plan](own, genes); return { design: { ...design, map: { ...plan, ...(own.lifted?.length && { lifted: own.lifted }), genes } }, fixes }; }
 
 /** The student's idea is an arrow: this pushes that up, down or not at all. */
 export function redraw(design, { from, to, effect }) {

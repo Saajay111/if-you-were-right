@@ -19,7 +19,8 @@ type State = {
   change(v: Record<string, number>): void; toggle(kind: 'off' | 'cut', id: string): void; reset(): void;
   say(lines: Say[], offer?: State['offer']): void; walk(from?: number): void; next(): void; hush(): void; askIffy(text: string, about?: string): Promise<boolean>; takeOffer(): void; whatIf(text: string): Promise<boolean>; show(n: number | null): void; set(p: Partial<State>): void;
 };
-const KEY = 'if-you-were-right.sessions', load = (): Saved[] => { try { const l = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(l) ? l.filter(x => typeof x?.id === 'string' && typeof x.question === 'string') : []; } catch { return []; } };
+/** Questions saved before the app was renamed are still found under its old name. */
+const KEY = 'stranger-worlds.sessions', OLD_KEY = 'if-you-were-right.sessions', load = (): Saved[] => { try { const l = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY) ?? '[]'); return Array.isArray(l) ? l.filter(x => typeof x?.id === 'string' && typeof x.question === 'string') : []; } catch { return []; } };
 const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
 const none = { view: null, feed: [], u: null, run: null, values: {}, off: [], cut: [], ghost: null, found: [], story: [], step: null, base: null, lines: [], line: 0, offer: [], ask: null, thinking: false, mood: 'idle', error: null, refused: null };
 let stream: EventSource | null = null, travelled: Record<string, [number, number]> = {}, news: number | null = null, visit = 0, touched = false;

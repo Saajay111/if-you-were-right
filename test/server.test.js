@@ -13,7 +13,7 @@ const routes = [[/capital/, [], 'system', { lookup: true }], [/bomb/, ['cause_an
 const pretend = {
   route: u => { const [, signals, engine, extra] = routes.find(r => r[0].test(u.question)); return { signals, engine, lookup: false, harmful: false, subject: 'Test', answer: 'A plain answer.', ...extra }; },
   design: (u, system) => { const kind = Object.keys(designs).find(k => system.includes({ system: 'is a SYSTEM', network: 'is a NETWORK', game: 'is a GAME', choice: 'is a CHOICE', steps: 'shows a METHOD' }[k])), { engine, plan, ...d } = structuredClone(designs[kind]); if (/hopeless/.test(u.question) || (/clumsy/.test(u.question) && !u.problems)) d.arrows = [{ ...d.arrows[0], to: 'Sharks' }]; if (/mirror/.test(u.question)) d.arrows[0].effect = 'up'; return d; },
-  check: u => ({ answers: u.questions.map((q, i) => ({ number: i + 1, then: /"Boats" rises, "Fish"/.test(q) ? 'falls' : /Algae bloom/.test(q) ? 'no_effect' : /grumpy/.test(u.topic) ? 'no_effect' : /Pollution|Money" rises/.test(q) ? 'falls' : 'rises' })) }),
+  check: u => ({ answers: u.questions.map((q, i) => ({ number: i + 1, then: /"Boats" rises, "Fish"/.test(q) ? (/outvoted/.test(u.topic) && u.questions.length > 1 ? 'rises' : 'falls') : /Algae bloom/.test(q) ? 'no_effect' : /grumpy/.test(u.topic) ? 'no_effect' : /Pollution|Money" rises/.test(q) ? 'falls' : 'rises' })) }),
   build: u => ({ what: 'I built a wheel.', structures: [{ kind: u.parts.length > 2 ? 'turntable' : 'plinth', centre: null, holds: u.parts, x: 0, z: 0, size: 'large' }], pieces: u.parts.map((name, i) => ({ name, how: ['crowd', 'spreads', 'topples', 'fills', 'heats'][i % 5], means: 'Real life.' })), props: [{ object: 'ship', x: 8, z: 0, size: 'medium', many: 2, arranged: 'row' }], moves: [{ from: u.parts[0], to: u.parts[1], carries: 'fish' }] }),
   guide: u => ({ welcome: 'Welcome.', why: [...u.steps.map((s, i) => ({ step: i + 1, because: `Reason ${i + 1}.` })), { step: 99, because: 'No such step.' }], first_move: { parameter: u.sliders[0].id, value: 9999 } }),
   arrow: u => (/pizza/.test(u.idea) ? { understood: false, from: 'Boats', to: 'Fish', effect: 'nothing', says: '' } : /broken/.test(u.idea) ? { understood: true, from: 'Fish', to: 'Fish', effect: 'up', says: 'x' } : { understood: true, from: 'Boats', to: 'Fish', effect: 'nothing', says: 'boats do not matter' }),
@@ -76,6 +76,10 @@ test('an empty answer is asked for again, and the student never gets silence', a
   const { at, view } = await begin('Why do fish run out this week?'); assert.match(view.universe.guide.first_move.why, /Boats/);
   assert.equal((await post(`${at}/ask`, { text: 'a shy question' })).body.steps[0].says, 'Look here.');
   const { status, body } = await post(`${at}/ask`, { text: 'a silent question', about: 'entity:fish' }); assert.equal(status, 200); assert.equal(body.steps[0].part, 'entity:fish'); assert.match(body.reply, /another way/);
+});
+
+test('when two AIs disagree about an arrow, a third one settles it', async () => {
+  const { s } = await begin('Why do fish run out when a checker is outvoted?'); assert.equal(asked.filter(n => n === 'check').length >= 2, true); assert.deepEqual(s.events.find(e => e.type === 'checked').fixed, []); assert.equal(s.design.arrows.find(x => x.from === 'boats' && x.to === 'fish').way, -1);
 });
 
 test('a second AI checks the arrows, and one that sees no effect changes nothing', async () => {

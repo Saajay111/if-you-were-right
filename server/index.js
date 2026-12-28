@@ -59,5 +59,5 @@ export const server = createServer(async (req, res) => {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   if (!ready()) { console.error('This app needs AI. Add GROQ_API_KEY=your-key to the .env file, then run npm start again.'); process.exit(1); }
   const port = Number(process.env.PORT) || 8000, host = process.env.HOST || '127.0.0.1';
-  server.listen(port, host, () => console.log(`If You Were Right is running at http://localhost:${port}`));
+  server.listen(port, host, () => console.log(`Stranger Worlds is running at http://localhost:${port}`));
 }

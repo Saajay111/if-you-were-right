@@ -61,7 +61,7 @@ const PLAN = {
   machine: {
     schema: obj({ ...head, moving: text, time_unit: text, parts: some(obj({ name: text, look: looks, job: text, speed: one(['slow', 'medium', 'fast']), needed: yes }), 5, 8), starts_at: text, ends_at: text, flows: some(obj({ from: text, to: text, strength }), 5, 14), sliders: some(slider({ part: text, does: one(ACTS) }), 3, 4), ...tail }),
     how: `This universe is a MACHINE: how something really works on the inside. 5 to 8 parts that each do one job and pass something along.
-"moving": what travels through it, one plural word: "tasks", "packets", "bills", "blood cells". "time_unit": how long one move takes, such as seconds.
+"moving": what travels through it in this subject, one or two plural words: tasks in an AI agent platform, blood cells in a heart, viruses in an immune system. Never copy one that belongs to another subject. "time_unit": how long one move takes, such as seconds.
 "parts": the real parts, in the order things reach them. "job": what it does, starting with a verb that reads on from its name, at most 16 words, concrete and true: Planner: "breaks a big goal into small tasks and decides who does each one". "speed": how quickly it works compared with the others; make exactly one slow. "needed": false only for a helper that others can work without.
 "starts_at" and "ends_at": the exact names of the first and the last part.
 "flows": what passes what to what, by exact names, in the direction it goes. Every part needs one in and one out, except the first and last. If the real thing goes round again (checking and trying again, blood returning), include the flow that goes back.
@@ -118,16 +118,16 @@ export async function design({ question, engine, attempt = 1 }) {
 }
 // ---------------------------------------------------------------- 3. Fact checker and repairer
 const turned = e => (['down', 'opposite'].includes(e) ? 'down' : 'up');
-/** A different model answers the same cause-and-effect questions without seeing the first one's answers. Where they disagree, the second look wins. */
+/** A different model answers the same cause-and-effect questions without seeing the first one's answers. Where they disagree, a third model settles it. */
 export async function check({ question, plan, by }) {
   if (plan.plan !== 'system' || !plan.arrows?.length) return null; const arrows = plan.arrows.slice(0, 16), shocks = (plan.shocks ?? []).filter(x => x.then).slice(0, 3), others = [...MODELS.filter(m => m !== by), ROUTER_MODEL].filter((m, i, all) => all.indexOf(m) === i);
+  const asked = [...arrows.map(a => `When "${a.from}" rises, "${a.to}"...`), ...shocks.map(x => `When "${x.name}" suddenly happens, "${x.amount}"...`)];
+  const vote = async (models, which, patience) => { const { data, model } = await ask({ name: 'check', model: models[0], backup: models.slice(1), patience, maxTokens: 450, schema: obj({ answers: list(obj({ number, then: one(['rises', 'falls', 'no_effect']) })) }), system: `You answer cause-and-effect questions for a school textbook. For each numbered question, say what usually happens to the second thing when the first one rises or happens, with everything else the same: "rises", "falls" or "no_effect". Judge each by itself, by how the real world works in general, not by what happened in one famous event. Answer every number once. ${DATA}`, user: JSON.stringify({ topic: question, questions: which.map((q, i) => `${i + 1}. ${asked[q]}`) }) }); const said = new Map(); for (const { number: n, then } of data.answers) if (which[n - 1] !== undefined && !said.has(which[n - 1])) said.set(which[n - 1], then); return { said, model }; };
   try {
-    const { data, model } = await ask({ name: 'check', model: others[0], backup: others.slice(1), patience: 8000, maxTokens: 450, schema: obj({ answers: list(obj({ number, then: one(['rises', 'falls', 'no_effect']) })) }), system: `You answer cause-and-effect questions for a school textbook. For each numbered question, say what usually happens to the second thing when the first one rises or happens, with everything else the same: "rises", "falls" or "no_effect". Judge each by itself, by how the real world works in general, not by what happened in one famous event. Answer every number once. ${DATA}`, user: JSON.stringify({ topic: question, questions: [...arrows.map(a => `When "${a.from}" rises, "${a.to}"...`), ...shocks.map(x => `When "${x.name}" suddenly happens, "${x.amount}"...`)].map((q, i) => `${i + 1}. ${q}`) }) });
-    const fixed = [], seen = new Set(); for (const { number: n, then } of data.answers) {
-      if (seen.has(n) || then === 'no_effect') continue; seen.add(n); const now = then === 'falls' ? 'down' : 'up', a = arrows[n - 1], x = shocks[n - 1 - arrows.length];
-      if (a && now !== turned(a.effect)) { fixed.push({ from: a.from, to: a.to, was: turned(a.effect), now }); a.effect = now; }
-      if (x && now !== (x.then === 'drops' ? 'down' : 'up')) { fixed.push({ from: x.name, to: x.amount, was: x.then === 'drops' ? 'down' : 'up', now }); x.then = now === 'down' ? 'drops' : 'jumps'; }
-    }
+    const { said, model } = await vote(others, asked.map((_, i) => i), 8000), was = i => (i < arrows.length ? turned(arrows[i].effect) : shocks[i - arrows.length].then === 'drops' ? 'down' : 'up'), way = then => (then === 'falls' ? 'down' : 'up');
+    let differ = [...said].filter(([i, then]) => then !== 'no_effect' && way(then) !== was(i)).map(([i]) => i); const third = others.filter(m => m !== model);
+    if (differ.length && third.length) try { const { said: again } = await vote(third, differ, 6000); differ = differ.filter(i => again.get(i) === said.get(i)); } catch (e) { if (!(e instanceof AIBusy)) throw e; } // nobody free to settle it: the second look counts
+    const fixed = differ.map(i => { const a = arrows[i], x = shocks[i - arrows.length], now = way(said.get(i)), change = { from: a ? a.from : x.name, to: a ? a.to : x.amount, was: was(i), now }; if (a) a.effect = now; else x.then = now === 'down' ? 'drops' : 'jumps'; return change; });
     return { by: model, checked: arrows.length + shocks.length, fixed };
   } catch (e) { if (e instanceof AIBusy) return null; throw e; }
 }
@@ -181,7 +181,7 @@ export async function guide({ question, spec, steps, discoveries }) {
     const d = discoveries.find(x => x.parameter), p = d && spec.parameters.find(x => x.id === d.parameter); return { welcome: spec.metaphor, why: {}, first_move: p ? { parameter: p.id, value: p.max - p.start > p.start - p.min ? p.max : p.min, why: `Move “${p.name}” all the way and watch what changes.` } : null, by: null };
   }
 }
-// ---------------------------------------------------------------- 6. "If you were right": the student's own idea becomes a rule
+// ---------------------------------------------------------------- 6. Test my idea: the student's own idea becomes a rule
 export async function readIdea({ idea, spec, rules }) {
   if (spec.engine === 'system' && spec.entities.every(e => e.says)) { // a map: the idea is an arrow
     const all = [...spec.entities, ...spec.parameters], byName = n => all.find(x => x.name === n);

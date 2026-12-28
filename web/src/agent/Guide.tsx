@@ -5,6 +5,7 @@ import { Knob } from '../product/Controls';
 import { useApp } from '../product/store';
 import { Pic } from '../product/worlds/Pic';
 import { Bold } from '../ui/Bold';
+import { aloud, quiet, speak, useVoice } from '../ui/speak';
 import { Iffy3D, type Motion } from './Iffy3D';
 
 const SIZE = 78, BUBBLE = 300;
@@ -17,7 +18,11 @@ export function Guide() {
   useEffect(() => { // bring the part into view before flying to it, and light it up while talking about it
     if (!now) return; const el = document.querySelector<HTMLElement>(`[data-part="${CSS.escape(now.part)}"]`); el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); el?.classList.add('lit'); return () => el?.classList.remove('lit');
   }, [now]);
-  useEffect(() => { if (!now || hold || (offer.length && line === lines.length - 1)) return; const t = setTimeout(next, 2400 + (now.says.length + (now.why?.length ?? 0)) * 52); return () => clearTimeout(t); }, [now, hold, offer.length]);
+  useEffect(() => setHold(false), [now]); // the words can vanish from under the pointer, and then it never "leaves" them
+  // Iffy says each line out loud and moves on when it's finished. With the sound off, there's time to read instead.
+  const voice = useVoice(s => s.on), [said, setSaid] = useState<unknown>(null), [at, setAt] = useState(-1), waits = offer.length > 0 && line === lines.length - 1, subtitled = Boolean(now) && voice && !(waits && said === now), spoken = now ? aloud(`${now.says} ${now.why ?? ''}`) : '';
+  useEffect(() => { if (!now || !voice) return; setAt(-1); speak(spoken, () => setSaid(now), setAt); return quiet; }, [now, voice]);
+  useEffect(() => { if (!now || hold || waits) return; const long = now.says.length + (now.why?.length ?? 0), t = setTimeout(next, voice ? (said === now ? 700 : 9000 + long * 130) : 2400 + long * 52); return () => clearTimeout(t); }, [now, hold, offer.length, voice, said]);
   useEffect(() => {
     let raf = 0, last = performance.now(), x = innerWidth / 2, y = innerHeight * 0.6, vx = 0, vy = 0; const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const go = (t: number) => {
@@ -36,11 +41,12 @@ export function Guide() {
     <>
       <div className="iffy" ref={box} hidden={!u && (thinking || (Boolean(id) && !refused))} style={{ width: SIZE, height: SIZE }}>
         <Iffy3D mood={thinking ? (mood === 'working' ? 'working' : 'thinking') : mood} motion={motion} />
-        <div aria-live="polite">{now && <div className={`bubble ${side} ${up ? 'up' : ''}`} key={`${id}-${line}-${now.says}`} onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}>
+        <div aria-live="polite">{now && !subtitled && <div className={`bubble ${side} ${up ? 'up' : ''}`} key={`${id}-${line}-${now.says}`} onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}>
           <p className={now.why ? 'head' : ''}><Bold text={now.says} /></p>{now.why && <p>{now.why}</p>}
           <div className="row">{offer.length > 0 && line === lines.length - 1 ? <button className="hot" onClick={() => { takeOffer(); hush(); }}>Show me</button> : null}<button onClick={next}>{line + 1 < lines.length ? 'Next' : 'Done'}</button>{line + 1 < lines.length && <><button className="quiet" onClick={hush}>Skip</button></>}{now.step !== undefined && <span className="num">{now.step + 1} of {story.length}</span>}</div>
         </div>}</div>
       </div>
+      {now && subtitled && <div className="subtitles" key={`${id}-${line}-${now.says}`} onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}><p>{[...spoken.matchAll(/\S+\s*/g)].map(w => <span key={w.index} className={at >= 0 && w.index > at ? 'later' : ''}>{w[0]}</span>)}</p><div className="row"><button onClick={next}>{line + 1 < lines.length ? 'Next' : 'Done'}</button>{line + 1 < lines.length && <button className="quiet" onClick={hush}>Skip</button>}</div></div>}
       {ask && u && <PartCard key={`${ask.part}${ask.x}`} part={ask.part} x={ask.x} y={ask.y} close={() => set({ ask: null })} send={t => { const about = ask.part; set({ ask: null }); void askIffy(t, about === 'stage' ? undefined : about); }} />}
     </>
   );
