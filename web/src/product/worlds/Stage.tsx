@@ -13,8 +13,10 @@ const STEPS: Size = { W: 6.6, top: 3.4, front: 3.6, back: -3.2 }, FAR = 24;
 const partOf = (o: THREE.Object3D) => o.userData.part as string | undefined;
 /** Keeps the whole model in view, moves in on whatever is being explained, and pulls back when it splits in two. Scrolling moves closer. */
 function Rig({ box, split, engine }: { box: Size; split: boolean; engine: string }) {
-  const { camera, size, scene, gl } = useThree(), controls = useThree(s => s.controls) as any, focus = useFocus(), deep = box.front - box.back, up = Math.min(0.62, Math.max(0.36, 0.3 + (deep / (box.top + 1)) * 0.11)), high = (box.top * Math.cos(up) + deep * Math.sin(up)) / 2 + 0.8, home = useMemo(() => new THREE.Vector3(0, box.top * 0.46 + 0.1, 0), [box]), aim = useRef({ p: home.clone(), w: box.W, h: high }), near = useRef(1), move = useMemo(() => new THREE.Vector3(), []);
+  const { camera, size, scene, gl } = useThree(), controls = useThree(s => s.controls) as any, focus = useFocus(), deep = box.front - box.back, up = Math.min(0.62, Math.max(0.36, 0.3 + (deep / (box.top + 1)) * 0.11)), high = (box.top * Math.cos(up) + deep * Math.sin(up)) / 2 + 0.8, home = useMemo(() => new THREE.Vector3(0, box.top * 0.46 + 0.1, 0), [box]), aim = useRef({ p: home.clone(), w: box.W, h: high }), near = useRef(1), front = useRef(false), round = useMemo(() => new THREE.Spherical(), []), move = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => { camera.position.set(0, home.y + Math.sin(up) * FAR, Math.cos(up) * FAR); camera.lookAt(home); controls?.target.copy(home); }, [box, controls]);
+  // Two models can only be compared fairly from the front. Dragging takes over again.
+  useEffect(() => { front.current = split; if (!controls) return; const stop = () => { front.current = false; }; controls.addEventListener('start', stop); return () => controls.removeEventListener('start', stop); }, [split, controls]);
   useEffect(() => { const on = (e: WheelEvent) => { e.preventDefault(); near.current = Math.min(2.6, Math.max(0.75, near.current * Math.exp(-e.deltaY * 0.0012))); }; gl.domElement.addEventListener('wheel', on, { passive: false }); return () => gl.domElement.removeEventListener('wheel', on); }, [gl]);
   useEffect(() => {
     aim.current = { p: home.clone(), w: box.W, h: high }; near.current = 1; if (!focus || split || engine === 'steps') return;
@@ -23,7 +25,7 @@ function Rig({ box, split, engine }: { box: Size; split: boolean; engine: string
   }, [focus, split, box, engine]);
   useFrame((_, dt) => {
     const c = camera as THREE.PerspectiveCamera, k = Math.min(1, dt * 2.6), a = aim.current, w = split ? box.W * 2 + 0.9 : a.w, half = Math.tan(((c.fov / 2) * Math.PI) / 180) * FAR, room = size.width > 760 ? 0.94 : 0.78, want = Math.min((half * (size.width / size.height)) / (w + (split ? 0.6 : 1.9)), (half * room) / a.h) * near.current;
-    c.zoom += (Math.min(3.4, want) - c.zoom) * k; c.setViewOffset(size.width, size.height, 0, -size.height * (size.width > 760 ? 0.035 : 0.02), size.width, size.height); c.updateProjectionMatrix(); if (controls) { move.copy(a.p).sub(controls.target).multiplyScalar(k); controls.target.add(move); c.position.add(move); }
+    c.zoom += (Math.min(3.4, want) - c.zoom) * k; c.setViewOffset(size.width, size.height, 0, -size.height * (size.width > 760 ? 0.035 : 0.02), size.width, size.height); c.updateProjectionMatrix(); if (controls) { move.copy(a.p).sub(controls.target).multiplyScalar(k); controls.target.add(move); c.position.add(move); if (front.current) { round.setFromVector3(move.copy(c.position).sub(controls.target)); round.theta -= round.theta * k; round.phi += (Math.PI / 2 - up - round.phi) * k; c.position.copy(controls.target).add(move.setFromSpherical(round)); if (Math.abs(round.theta) < 0.002) front.current = false; } }
   });
   return <OrbitControls makeDefault enablePan={false} enableZoom={false} minPolarAngle={0.5} maxPolarAngle={1.42} minAzimuthAngle={-0.72} maxAzimuthAngle={0.72} />;
 }

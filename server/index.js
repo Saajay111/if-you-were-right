@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { askMore, create, launch, open, Problem, run, tryGoal, view, whatIf } from './session.js';
+import { askMore, create, follow, hosted, launch, open, Problem, reopen, run, tryGoal, view, whatIf } from './session.js';
 import { MODELS, usage, ready } from './groq.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -12,7 +12,7 @@ const send = (res, status, data) => res.writeHead(status, { 'content-type': 'app
 
 async function body(req) {
   let text = ''; req.setEncoding('utf8'); // letters like é or 你 can arrive split between two parts
-  for await (const part of req) { text += part; if (text.length > 10000) throw new Problem('Too much text', 413); }
+  for await (const part of req) { text += part; if (text.length > (hosted() ? 2e6 : 10000)) /* on Vercel the page sends its events along */ throw new Problem('Too much text', 413); }
   let data; try { data = JSON.parse(text || '{}'); } catch { throw new Problem('That was not valid JSON'); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Problem('That was not valid JSON');
   return data;
@@ -24,6 +24,14 @@ function stream(req, res, s) {
   s.bus.on('event', write);
   const beat = setInterval(() => res.write(': still here\n\n'), 15000);
   res.on('close', () => { clearInterval(beat); s.bus.off('event', write); });
+}
+/** The same for Vercel: the work happens while the page listens, and the page sends what it already has. */
+async function live(res, s, had, again) {
+  if (again && s.route?.harmful) throw new Problem('I can’t build a universe for that one.', 422);
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
+  const write = e => res.write(`data: ${JSON.stringify(e)}\n\n`), beat = setInterval(() => res.write(': still here\n\n'), 10000);
+  if (!again) s.events.slice(had).forEach(write);
+  s.bus.on('event', write); try { await follow(s, again); } finally { clearInterval(beat); s.bus.off('event', write); res.end(); }
 }
 /** Only public/ and core/ can be read. core/ is shared so the browser runs the same universes. */
 async function file(res, path, onlyHead) {
@@ -40,14 +48,15 @@ export const server = createServer(async (req, res) => {
     if (thing === 'health') return send(res, 200, { ok: true, ai: ready(), models: MODELS, usage });
     if (thing !== 'session') throw new Problem('Not found', 404);
     if (!id && post) { const b = await body(req); return send(res, 201, create(b.question, b.mode)); }
-    const s = await open(id);
-    if (!action && !post) return send(res, 200, view(s));
+    const b = post ? await body(req) : {}, s = hosted() && b.log ? reopen(id, b.log) : await open(id);
+    if (hosted() && action === 'events' && post) return await live(res, s, b.log?.length ?? 0, Boolean(b.again));
+    if (!action && (!post || hosted())) return send(res, 200, view(s));
     if (action === 'events' && !post) return stream(req, res, s);
-    if (post && action === 'whatif') return send(res, 200, await whatIf(s, (await body(req)).text));
-    if (post && action === 'run') return send(res, 200, run(s, await body(req)));
-    if (post && action === 'goal') return send(res, 200, tryGoal(s, await body(req)));
-    if (post && action === 'ask') return send(res, 200, await askMore(s, await body(req)));
-    if (post && action === 'launch') return send(res, 200, launch(s, (await body(req)).engine));
+    if (post && action === 'whatif') return send(res, 200, await whatIf(s, b.text));
+    if (post && action === 'run') return send(res, 200, run(s, b));
+    if (post && action === 'goal') return send(res, 200, tryGoal(s, b));
+    if (post && action === 'ask') return send(res, 200, await askMore(s, b));
+    if (post && action === 'launch') return send(res, 200, launch(s, b.engine));
     throw new Problem('Not found', 404);
   } catch (e) {
     if (res.headersSent) return res.end();

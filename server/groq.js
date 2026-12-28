@@ -1,5 +1,6 @@
 // Talks to Groq. Light models, short prompts, saved replies, and a second model when the first is busy.
 import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
@@ -7,7 +8,7 @@ const URL_ = 'https://api.groq.com/openai/v1/chat/completions';
 export const MODELS = (process.env.GROQ_MODELS || 'openai/gpt-oss-20b,qwen/qwen3.8-27b').split(',').map(s => s.trim());
 /** Sorting questions is a small job, so it gets its own small model and leaves the others' daily quota alone. */
 export const ROUTER_MODEL = process.env.GROQ_ROUTER || (process.env.GROQ_MODELS ? MODELS[0] : 'openai/gpt-oss-safeguard-20b');
-const CACHE = process.env.GROQ_CACHE ? pathToFileURL(`${process.env.GROQ_CACHE}/`) : new URL('../data/cache/', import.meta.url);
+const CACHE = process.env.GROQ_CACHE || process.env.VERCEL ? pathToFileURL(`${process.env.GROQ_CACHE || `${tmpdir()}/groq`}/`) : new URL('../data/cache/', import.meta.url);
 const resting = new Map(); // model -> time it can be used again
 export const usage = { calls: 0, saved: 0, tokens: 0, failed: 0, why: {} };
 /** Tests pretend that a busy spell is over. */

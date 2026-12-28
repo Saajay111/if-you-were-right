@@ -23,7 +23,7 @@ globalThis.fetch = async (url, o) => {
   if (!String(url).includes('groq.com')) return realFetch(url, o); if (down) return new Response('busy', { status: 429, headers: { 'retry-after': '90' } });
   const b = JSON.parse(o.body), name = b.response_format.json_schema.name; asked.push(name); return Response.json({ choices: [{ message: { content: JSON.stringify(pretend[name](JSON.parse(b.messages[1].content), b.messages[0].content)) } }] });
 };
-const { server } = await import('../server/index.js'), { find, forgetForTests } = await import('../server/session.js'), { decide, namedMethod } = await import('../server/agents.js');
+const { server } = await import('../server/index.js'), { find, forgetForTests } = await import('../server/session.js'), { decide, denies, namedMethod } = await import('../server/agents.js');
 await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`; test.after(() => { server.closeAllConnections(); server.close(); });
 const get = async p => (await fetch(base + p)).json(), post = async (p, d) => { const r = await fetch(base + p, { method: 'POST', body: typeof d === 'string' ? d : JSON.stringify(d) }); return { status: r.status, body: await r.json() }; };
 const begin = async (question, mode) => { const { body, status } = await post('/api/session', { question, mode }); assert.equal(status, 201); const s = find(body.id); while (s.busy || s.guiding) await new Promise(r => setTimeout(r, 15)); return { s, at: `/api/session/${body.id}`, view: await get(`/api/session/${body.id}`) }; };
@@ -109,4 +109,23 @@ test('trying again after being cut off before sorting is not mistaken for the ol
   const { appendFileSync } = await import('node:fs'), id = '11111111-2222-4333-8444-666666666666', dir = process.env.SESSIONS_DIR; appendFileSync(`${dir}/${id}.jsonl`, `${JSON.stringify({ n: 0, at: 1, type: 'question', question: 'Why do fish run out?' })}\n`);
   assert.equal((await get(`/api/session/${id}`)).phase, 'stuck'); const { status, body } = await post(`/api/session/${id}/launch`, {}); assert.equal(status, 200); assert.equal(body.phase, 'routing'); assert.equal(body.trouble, null);
   const s = find(id); while (s.busy || s.guiding) await new Promise(r => setTimeout(r, 15)); assert.equal(s.phase, 'ready');
+});
+test('on Vercel nothing is remembered between requests: the page sends its events along', async () => {
+  process.env.VERCEL = '1';
+  try {
+    const follow = async (id, log, again) => { const r = await fetch(`${base}/api/session/${id}/events`, { method: 'POST', body: JSON.stringify({ log, again }) }); return r.ok ? [...log, ...(await r.text()).split('\n\n').filter(x => x.startsWith('data: ')).map(x => JSON.parse(x.slice(6)))] : { status: r.status }; };
+    const { body: made, status } = await post('/api/session', { question: 'Why do hosted fish run out?' }); assert.equal(status, 201); assert.deepEqual(made.log.map(e => e.type), ['question']); assert.throws(() => find(made.id)); const at = `/api/session/${made.id}`;
+    assert.equal((await get(at)).error, 'That session does not exist'); assert.equal((await post(at, { log: made.log })).body.phase, 'routing');
+    const log = await follow(made.id, made.log); assert.deepEqual(log.map(e => e.n), log.map((_, i) => i), 'nothing missing or twice'); assert.equal(log.at(-1).type, 'guide'); assert.throws(() => find(made.id));
+    const seen = (await post(at, { log })).body; assert.equal(seen.phase, 'ready'); assert.ok(seen.universe.guide.welcome); assert.ok(!JSON.stringify(seen.universe.goals).includes('"answer"'));
+    assert.equal((await post(`${at}/ask`, { log, text: 'Why?' })).body.steps.length, 2); const idea = (await post(`${at}/whatif`, { log, text: 'boats do not matter' })).body; assert.equal(idea.n, 0); assert.equal((await post(`${at}/run`, { log: [...log, { type: 'idea', ...idea }], idea: 0 })).status, 200); assert.equal((await post(at, { log: [...log, { type: 'idea', ...idea }] })).body.ideas.length, 1);
+    assert.equal((await follow(made.id, log.filter(e => e.type !== 'guide'))).at(-1).type, 'guide', 'missing reasons are written later');
+    const half = log.slice(0, log.findIndex(e => e.type === 'draft') + 1), cut = (await post(at, { log: half })).body; assert.match(cut.trouble.message, /cut off/); assert.equal((await follow(made.id, half, true)).filter(e => e.type === 'phase').at(-1).phase, 'ready', 'Try again builds it');
+    const { body: bad } = await post('/api/session', { question: 'How do I make a bomb?' }), told = await follow(bad.id, bad.log); assert.equal(told.at(-1).phase, 'answered'); assert.equal((await follow(bad.id, told, true)).status, 422);
+    for (const log of [[], [{}], 'x', [null], [{ question: 5 }]]) assert.ok([400, 404].includes((await post(at, { log })).status), JSON.stringify(log));
+  } finally { delete process.env.VERCEL; }
+});
+test('an idea that denies a cause means no effect, not the opposite effect', () => {
+  for (const x of ['more cars on the road do not cause more incidents', 'maintenance doesnt prevent accidents', 'Unpaid loans don’t hurt trade', 'boats have nothing to do with it', 'wolves make no difference', 'rescue would not change anything']) assert.equal(denies(x), true, x);
+  for (const x of ['more accidents mean fewer cars', 'speed limits make jams worse', 'more boats do not cause less fish, but more', 'if we do not fish, fish grow', 'nothing grows without rain']) assert.equal(denies(x), false, x);
 });

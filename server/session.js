@@ -13,6 +13,8 @@ import { checkGoal, compare, describe } from '../core/inspect.js';
 import { BadUniverse } from '../core/util.js';
 
 const FOLDER = process.env.SESSIONS_DIR ? pathToFileURL(`${process.env.SESSIONS_DIR}/`) : new URL('../data/sessions/', import.meta.url);
+/** On Vercel any request can land on a different, empty server. So nothing is remembered there: the page keeps the events and sends them along. */
+export const hosted = () => Boolean(process.env.VERCEL);
 const sessions = new Map(), MAX_SESSIONS = 100, MAX_REPAIRS = 2;
 export class Problem extends Error { constructor(message, status = 400, retryIn) { super(message); this.status = status; this.retryIn = retryIn; } }
 const soon = s => (s < 90 ? `${s} seconds` : s < 5400 ? `about ${Math.ceil(s / 60)} minutes` : 'a few hours'), rest = e => `The AI is catching its breath. Try again in ${soon(e.retryIn)}.`;
@@ -24,29 +26,41 @@ const said = (t, what) => { if (typeof t !== 'string' || !t.trim()) throw new Pr
 
 export function create(question, mode = 'auto') {
   if (!['auto', 'universe', 'answer'].includes(mode)) throw new Problem('mode must be auto, universe or answer');
-  const s = blank(randomUUID(), said(question, 'a question'), mode); keep(s); emit(s, { type: 'question', question: s.question }); void journey(s, sort); return view(s);
+  const s = blank(randomUUID(), said(question, 'a question'), mode); if (!hosted()) keep(s); emit(s, { type: 'question', question: s.question }); if (hosted()) return { ...view(s), log: s.events }; void journey(s, sort); return view(s);
 }
 function blank(id, question, mode) { const s = { id, phase: 'routing', question, mode, route: null, answer: null, design: null, universe: null, goals: [], ideas: [], chat: [], attempt: 0, trouble: null, events: [], bus: new EventEmitter(), saving: Promise.resolve(), busy: false }; s.bus.setMaxListeners(20); return s; }
 function keep(s) { if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value); sessions.set(s.id, s); }
 /** Tests pretend the server was restarted. */
 export const forgetForTests = () => sessions.clear();
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Find a session, reading it back from disk if the server has restarted since. */
 export async function open(id) {
-  if (sessions.has(id) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id ?? '')) return find(id);
+  if (hosted() || sessions.has(id) || !UUID.test(id ?? '')) return find(id);
   let events; try { events = (await readFile(new URL(`${id}.jsonl`, FOLDER), 'utf8')).trim().split('\n').map(l => JSON.parse(l)); } catch { return find(id); }
-  if (sessions.has(id)) return find(id); if (!events[0]?.question) return find(id);
-  if (events.some(e => e.type === 'universe' && !e.universe?.design)) return find(id); // saved by a much older version
+  if (sessions.has(id)) return find(id); const s = replay(id, events); keep(s); cutOff(s); if (s.phase === 'ready' && !s.universe.guide) void addGuide(s); return s;
+}
+/** The same, from the events that the page kept. */
+export function reopen(id, log) {
+  if (!UUID.test(id ?? '') || !Array.isArray(log) || log.length > 2000 || !log.every(e => e && typeof e === 'object')) throw new Problem('That session does not exist', 404);
+  said(log[0]?.question, 'a question'); const s = replay(id, [...log]); if (log.length > 1) cutOff(s); return s;
+}
+/** Does whatever is left to do while the page listens. It all happens inside one request, because nothing runs on Vercel after that. */
+export async function follow(s, again) {
+  if (s.phase === 'routing') await journey(s, sort); else if (again) await launch(s); else if (s.phase === 'ready' && !s.universe.guide) await addGuide(s);
+}
+const cutOff = s => { if (['routing', 'building'].includes(s.phase)) trouble(s, 'This was cut off before it was finished.'); }; // said out loud, because a page may still be waiting for it
+function replay(id, events) {
+  if (!events[0]?.question || events.some(e => e.type === 'universe' && !e.universe?.design)) return find(id); // the second was saved by a much older version
   const s = blank(id, events[0].question, 'auto'); s.events = events;
   for (const e of events) switch (e.type) {
     case 'phase': s.phase = e.phase; break; case 'routed': s.route = { ...e, harmful: Boolean(e.harmful) }; break; case 'answer': s.answer = e.text; break; case 'trouble': s.trouble = { message: e.message, retryIn: 0 }; break; case 'designing': s.trouble = null; if (s.route) Object.assign(s.route, { launch: true, engine: e.engine }); break;
     case 'universe': s.universe = e.universe; s.design = e.universe.design; s.goals = e.universe.goals; break; case 'guide': if (s.universe) s.universe.guide = e.guide; break; case 'idea': s.ideas.push(e); break; case 'reply': s.chat.push(e); break;
   }
-  keep(s); if (['routing', 'building'].includes(s.phase)) trouble(s, 'This was cut off before it was finished.'); // said out loud, because a page may still be waiting for it
-  if (s.phase === 'ready' && !s.universe.guide) void addGuide(s); return s;
+  return s;
 }
 export function find(id) { const s = sessions.get(id); if (!s) throw new Problem('That session does not exist', 404); return s; }
 function emit(s, event) {
-  const e = { n: s.events.length, at: Date.now(), ...event }; s.events.push(e); s.bus.emit('event', e);
+  const e = { n: s.events.length, at: Date.now(), ...event }; s.events.push(e); s.bus.emit('event', e); if (hosted()) return;
   s.saving = s.saving.then(async () => { await mkdir(FOLDER, { recursive: true }); await appendFile(new URL(`${s.id}.jsonl`, FOLDER), `${JSON.stringify(e)}\n`); }).catch(err => console.error('Could not save event:', err.message));
 }
 const trouble = (s, message, retryIn = 0) => { s.trouble = { message, retryIn }; emit(s, { type: 'trouble', ...s.trouble }); move(s, s.route ? 'answered' : 'stuck'); };
@@ -102,7 +116,7 @@ async function construct(s) {
 export function launch(s, engine) {
   if (s.busy) throw new Problem('Still working on the last step', 409); if (!['answered', 'stuck'].includes(s.phase)) throw new Problem(`You can't do that right now (${s.phase})`, 409);
   if (s.route?.harmful) throw new Problem('I can’t build a universe for that one.', 422); if (engine !== undefined && !Object.hasOwn(ENGINES, engine)) throw new Problem('There is no engine with that name');
-  if (s.route) { s.route.launch = true; if (engine) s.route.engine = engine; } else { s.mode = 'universe'; s.trouble = null; move(s, 'routing'); } /* it was never sorted, so say straight away that it's no longer stuck */ void journey(s, s.route ? construct : sort); return view(s);
+  if (s.route) { s.route.launch = true; if (engine) s.route.engine = engine; } else { s.mode = 'universe'; s.trouble = null; move(s, 'routing'); } /* it was never sorted, so say straight away that it's no longer stuck */ const work = journey(s, s.route ? construct : sort); return hosted() ? work : view(s);
 }
 const playing = s => { if (s.phase !== 'ready') throw new Problem(`There is no universe to play with yet (${s.phase})`, 409); };
 const input = raw => { const names = l => (Array.isArray(l) ? l.filter(x => typeof x === 'string').slice(0, 60) : []); return { values: raw?.values && typeof raw.values === 'object' && !Array.isArray(raw.values) ? raw.values : {}, off: names(raw?.off), cut: names(raw?.cut) }; };

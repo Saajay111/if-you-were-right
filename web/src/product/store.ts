@@ -4,6 +4,7 @@ import { build, settings } from '@core/universe.js';
 import { tell } from '@core/story.js';
 import { ENDLESS, withUnit } from '@core/util.js';
 import { clock, seek } from './clock';
+import { add, drop, follow, keep, kept } from './kept';
 
 export type Say = { part: string; says: string; why?: string; step?: number };
 /** One cause and what it did, measured by core/story.js. */
@@ -23,13 +24,14 @@ type State = {
 const KEY = 'stranger-worlds.sessions', OLD_KEY = 'if-you-were-right.sessions', load = (): Saved[] => { try { const l = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY) ?? '[]'); return Array.isArray(l) ? l.filter(x => typeof x?.id === 'string' && typeof x.question === 'string') : []; } catch { return []; } };
 const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
 const none = { view: null, feed: [], u: null, run: null, values: {}, off: [], cut: [], ghost: null, found: [], story: [], step: null, base: null, lines: [], line: 0, offer: [], ask: null, thinking: false, mood: 'idle', error: null, refused: null };
-let stream: EventSource | null = null, travelled: Record<string, [number, number]> = {}, news: number | null = null, visit = 0, touched = false;
+let stream: EventSource | ReturnType<typeof follow> | null = null, travelled: Record<string, [number, number]> = {}, news: number | null = null, visit = 0, touched = false;
 const LOST = 'I can’t reach the server. Is it still running?';
 /** Change the address without going anywhere, so that the same question can be clicked again. */
 const leave = () => { if (location.hash.startsWith('#product/')) history.replaceState(null, '', '#product'); };
 
 export const useApp = create<State>((set, get) => {
   async function call(path: string, body?: unknown): Promise<any> {
+    const log = kept(path.split('/')[1] ?? ''); if (log) body = { ...(body as object), log };
     try { const r = await fetch(`/api/session${path}`, body ? { method: 'POST', body: JSON.stringify(body) } : undefined), d = await r.json().catch(() => ({ error: 'The server sent something I couldn’t read.' })); return r.ok ? d : { error: d.error, status: r.status }; } catch { return { error: LOST }; }
   }
   const save = (list: Saved[]) => { set({ list }); try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* storage is full or switched off: the list lasts until the page closes */ } };
@@ -38,10 +40,11 @@ export const useApp = create<State>((set, get) => {
   let ride: gsap.core.Tween | null = null, slide: gsap.core.Tween | null = null;
   /** Stop everything that is still moving, so nothing from one question runs on into the next. */
   const settle = () => { stream?.close(); ride?.kill(); slide?.kill(); if (news) clearTimeout(news); news = null; touched = false; return ++visit; };
-  function listen(id: string) {
-    stream?.close(); const es = stream = new EventSource(`/api/session/${id}/events`), queue: any[] = []; let going = false, lost = 0;
+  const older = () => get().list.map(x => x.id);
+  function listen(id: string, again = false) {
+    stream?.close(); const mine = kept(id), es = stream = mine ? follow(id, again, older()) : new EventSource(`/api/session/${id}/events`), queue: any[] = []; let going = false, lost = 0;
     es.onopen = () => { clearTimeout(lost); lost = 0; if (still(id) && get().error === LOST) set({ error: null }); };
-    es.onerror = () => { if (!still(id) || stream !== es) return es.close(); if (es.readyState === 2) void arrive(id); else lost ||= window.setTimeout(() => { if (still(id) && stream === es) set({ error: LOST }); }, 5000); }; // it keeps trying by itself
+    es.onerror = () => { if (!still(id) || stream !== es) return es.close(); if (es.readyState === 2) void (mine ? regain(id) : arrive(id)); else lost ||= window.setTimeout(() => { if (still(id) && stream === es) set({ error: LOST }); }, 5000); }; // it keeps trying by itself
     es.onmessage = m => { queue.push(JSON.parse(m.data)); if (!going) void drain(); };
     // Agents can be quicker than anyone can follow, so each step stays up for a moment.
     async function drain() {
@@ -55,10 +58,16 @@ export const useApp = create<State>((set, get) => {
       going = false;
     }
   }
+  /** Online, a connection that broke doesn't come back by itself. */
+  async function regain(id: string) {
+    if (get().u) return; // the model is already open, only the reasons are missing
+    if (kept(id)?.length === 1) { set({ error: LOST }); await nap(3000); if (still(id)) listen(id); return; }
+    await arrive(id); if (still(id) && get().error === LOST) { await nap(3000); if (still(id)) void regain(id); }
+  }
   async function arrive(id: string) {
     const v = await call(`/${id}`); if (!still(id)) return; if (v.error) { if (v.status === 404) { settle(); leave(); set({ ...none, id: null, error: 'I can’t find that session any more.' }); } else set({ error: v.error }); return; }
     if (v.phase === 'ready') enter(v);
-    else if (['answered', 'stuck'].includes(v.phase)) { stream?.close(); const retry = v.phase === 'stuck' || Boolean(v.route?.launch); if (!retry) { save(get().list.filter(x => x.id !== id)); leave(); } set({ ...none, id: retry ? id : null, question: v.question, refused: { question: v.question, answer: v.answer, note: v.trouble?.message ?? null, retry, harmful: Boolean(v.route?.harmful) } }); }
+    else if (['answered', 'stuck'].includes(v.phase)) { stream?.close(); const retry = v.phase === 'stuck' || Boolean(v.route?.launch); if (!retry) { drop(id); save(get().list.filter(x => x.id !== id)); leave(); } set({ ...none, id: retry ? id : null, question: v.question, refused: { question: v.question, answer: v.answer, note: v.trouble?.message ?? null, retry, harmful: Boolean(v.route?.harmful) } }); }
   }
   function enter(v: any) {
     let u: any, values: any, run: any; try { u = build(v.universe.design); values = settings(u.spec, {}); run = u.run({ values }); } catch { leave(); set({ ...none, id: null, error: 'That one was made by an older version and can’t be opened any more. Ask it again to build a new one.' }); return; }
@@ -91,7 +100,7 @@ export const useApp = create<State>((set, get) => {
     ...none, list: load(), id: null, question: '', reading: false,
     set: p => set(p),
     async begin(q) {
-      const mine = settle(); set({ ...none, id: null, question: q, feed: [], thinking: true, mood: 'thinking' }); const v = await call('', { question: q }); if (visit !== mine) { if (!v.error) save([{ id: v.id, question: q, title: null }, ...get().list]); return; } if (v.error) { leave(); set({ thinking: false, mood: 'idle', error: v.error }); return; }
+      const mine = settle(); set({ ...none, id: null, question: q, feed: [], thinking: true, mood: 'thinking' }); const v = await call('', { question: q }); if (v.log) keep(v.id, v.log, older()); if (visit !== mine) { if (!v.error) save([{ id: v.id, question: q, title: null }, ...get().list]); return; } if (v.error) { leave(); set({ thinking: false, mood: 'idle', error: v.error }); return; }
       set({ id: v.id }); save([{ id: v.id, question: q, title: null }, ...get().list]); location.hash = `product/${v.id}`; listen(v.id);
     },
     async open(id) {
@@ -100,8 +109,8 @@ export const useApp = create<State>((set, get) => {
       set({ question: v.question }); if (!get().list.some(x => x.id === id)) save([{ id, question: v.question, title: v.universe?.title ?? null }, ...get().list]); if (v.phase === 'ready') { enter(v); if (!v.universe.guide && still(id)) listen(id); } else if (['answered', 'stuck'].includes(v.phase)) await arrive(id); else listen(id);
     },
     fresh() { settle(); set({ ...none, id: null, question: '' }); location.hash = 'product'; },
-    async retry() { const id = get().id!; settle(); set({ ...none, id, question: get().question, mood: 'thinking' }); const v = await call(`/${id}/launch`, {}); if (!still(id)) return; if (v.error) { set({ error: v.error }); await arrive(id); return; } listen(id); },
-    forget(id) { save(get().list.filter(x => x.id !== id)); if (get().id === id) get().fresh(); },
+    async retry() { const id = get().id!; settle(); set({ ...none, id, question: get().question, mood: 'thinking' }); if (kept(id)) { listen(id, true); return; } const v = await call(`/${id}/launch`, {}); if (!still(id)) return; if (v.error) { set({ error: v.error }); await arrive(id); return; } listen(id); },
+    forget(id) { drop(id); save(get().list.filter(x => x.id !== id)); if (get().id === id) get().fresh(); },
     change(v) { touched = true; slide?.kill(); if (get().lines.length) { set({ lines: [], line: 0, step: null, offer: [], mood: 'idle' }); } ride?.kill(); for (const [k, x] of Object.entries(v)) { const now = get().values[k], t = travelled[k] ?? [now, now]; travelled[k] = [Math.min(t[0], x), Math.max(t[1], x)]; } set({ values: { ...get().values, ...v } }); recount(true); if (clock.timed) seek(get().u.spec.engine === 'steps' ? 0 : 1, get().u.spec.engine === 'steps'); }, // the end of the run answers at once
     toggle(kind, id) { touched = true; slide?.kill(); const a = get()[kind]; set({ [kind]: a.includes(id) ? a.filter(x => x !== id) : [...a, id] } as any); recount(true); if (clock.k >= 1 && clock.timed) seek(0, true); },
     reset() { slide?.kill(); set({ values: settings(get().u.spec, {}), off: [], cut: [] }); recount(false); },
@@ -111,12 +120,12 @@ export const useApp = create<State>((set, get) => {
     hush() { touched = true; const was = get().step; ride?.kill(); set({ lines: [], line: 0, step: null, offer: [], mood: 'idle' }); if (was !== null && clock.timed && clock.k < 1) seek(clock.k, true); },
     async askIffy(text, about) {
       const { id, view } = get(); touched = true; ride?.kill(); set({ thinking: true, mood: 'thinking', lines: [], line: 0, step: null, offer: [], error: null }); const r = await call(`/${id}/ask`, { text, ...(about && { about }), ...input() }); if (!still(id!)) return true; set({ thinking: false, mood: 'idle' }); if (r.error) { set({ error: r.error }); return false; }
-      set({ view: { ...get().view, chat: [...view.chat, r] } }); get().say(r.steps, r.set); return true;
+      add(id!, { type: 'reply', ...r }, older()); set({ view: { ...get().view, chat: [...view.chat, r] } }); get().say(r.steps, r.set); return true;
     },
     takeOffer() { const { offer, values } = get(); const o = Object.fromEntries(offer.map(x => [x.parameter, values[x.parameter]])); set({ offer: [] }); const id = get().id!, move = (v: Record<string, number>) => { if (still(id) && get().u) { const t = slide; slide = null; get().change(v); slide = t; } }; slide?.kill(); slide = gsap.to(o, { ...Object.fromEntries(offer.map(x => [x.parameter, x.value])), duration: 1.3, ease: 'power2.inOut', onUpdate: () => move({ ...o }), onComplete: () => { move(Object.fromEntries(offer.map(x => [x.parameter, x.value]))); if (still(id) && clock.timed) seek(0, true); } }); },
     async whatIf(text) {
       const { id, view } = get(); touched = true; ride?.kill(); set({ thinking: true, mood: 'working', lines: [], line: 0, step: null, offer: [], error: null }); const r = await call(`/${id}/whatif`, { text }); if (!still(id!)) return true; set({ thinking: false, mood: 'idle' }); if (r.error) { set({ error: r.error }); return false; }
-      set({ view: { ...get().view, ideas: [...view.ideas, r] } }); if (r.difference) get().change(Object.fromEntries(Object.entries(r.difference.values as Record<string, number>).filter(([k]) => get().u.spec.parameters.some((p: any) => p.id === k)))); if (!r.same) get().show(r.n);
+      add(id!, { type: 'idea', ...r }, older()); set({ view: { ...get().view, ideas: [...view.ideas, r] } }); if (r.difference) get().change(Object.fromEntries(Object.entries(r.difference.values as Record<string, number>).filter(([k]) => get().u.spec.parameters.some((p: any) => p.id === k)))); if (!r.same) get().show(r.n);
       get().say([{ part: r.difference ? `meter:${r.difference.watch}` : 'stage', says: r.story }, ...(r.question ? [{ part: 'stage', says: r.question }] : [])]); return true;
     },
     show(n) { if (n === null) { set({ ghost: null }); return; } const i = get().view.ideas.find((x: any) => x.n === n); try { const u = build(i.design, { wild: true }); set({ ghost: { n, u, run: u.run(input()), says: i.says } }); if (clock.timed) seek(0, true); } catch { set({ error: 'That idea won’t run with these settings.' }); } },

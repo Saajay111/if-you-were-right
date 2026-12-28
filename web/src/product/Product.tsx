@@ -5,7 +5,6 @@ import { tick } from './clock';
 import { Controls, Time, type Open } from './Controls';
 import { Start } from './Start';
 import { useApp } from './store';
-import { canSpeak, useVoice } from '../ui/speak';
 import { hit } from './worlds/bits';
 import { Pic } from './worlds/Pic';
 import { Stage } from './worlds/Stage';
@@ -22,7 +21,7 @@ export function Product() {
     <div className={`app grid-paper ${ready ? 'full' : ''}`} onContextMenu={menu}>
       {ready ? <main className="play">
         <div className="stage" data-part="stage"><Stage />{ghost && <Split says={ghost.says} tried={u.spec.engine === 'machine'} />}</div>
-        <header className="bar"><a className="brand" href="#" aria-label="Stranger Worlds, home"><IffyMark /></a><div className="asking"><h1>{question}</h1><Time /></div><Controls open={panel} set={setPanel} /><div className="more"><Sound /><button className="icon" aria-expanded={panel === 'questions'} aria-label="Your questions" title="Your questions" onClick={() => setPanel(panel === 'questions' ? null : 'questions')}><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><button className="icon" aria-label="New question" title="New question" onClick={fresh}><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div></header>
+        <header className="bar"><a className="brand" href="#" aria-label="Stranger Worlds, home"><IffyMark /></a><div className="asking"><h1>{question}</h1><Time /></div><Controls open={panel} set={setPanel} /><div className="more"><button className="icon" aria-expanded={panel === 'questions'} aria-label="Your questions" title="Your questions" onClick={() => setPanel(panel === 'questions' ? null : 'questions')}><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" /></svg></button><button className="icon" aria-label="New question" title="New question" onClick={fresh}><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button></div></header>
         {panel === 'questions' && <><button className="shade" aria-label="Close your questions" onClick={() => setPanel(null)} /><div className="drawer"><Asked /></div></>}
         {error && <p className="oops" role="alert">{error}<button className="quiet" onClick={() => set({ error: null })}>Close</button></p>}
       </main>
@@ -32,11 +31,6 @@ export function Product() {
   );
 }
 const Split = ({ says, tried }: { says: string; tried: boolean }) => <div className="split"><span>The model</span><span>{tried ? 'Your idea, tried out' : 'Your idea'}<small>{says}</small></span></div>;
-/** Turns Iffy's voice on and off. */
-function Sound() {
-  const { on, toggle } = useVoice(), says = on ? 'Mute Iffy' : 'Let Iffy talk'; if (!canSpeak) return null;
-  return <button className="icon" aria-label={says} title={says} onClick={toggle}><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" strokeLinejoin="round" />{on ? <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.2a8.2 8.2 0 0 1 0 11.6" /> : <path d="M16 9.5l5 5M21 9.5l-5 5" />}</svg></button>;
-}
 function Asked() {
   const { list, id, forget } = useApp();
   return <section className="asked"><h2>Your questions</h2><ul>{list.map(s => <li key={s.id} className={s.id === id ? 'on' : ''}><a href={`#product/${s.id}`} aria-current={s.id === id ? 'page' : undefined}><span className="disc">{s.icon ? <Pic look={s.icon} size={20} /> : <b>?</b>}</span><span>{s.question}{s.title && <small>{s.title}</small>}</span></a><button aria-label={`Remove “${s.question}” from the list`} onClick={() => forget(s.id)}>×</button></li>)}</ul>{!list.length && <p className="hint">Each question you ask is saved here.</p>}</section>;

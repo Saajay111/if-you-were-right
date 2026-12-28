@@ -11,7 +11,7 @@ Then comes the most important part: **say how you think it works**, and your ide
 2. **Landing page:** what this is, with a crowd at the bottom getting their questions answered, and Iffy in the middle of everything it can do.
 3. **The product:** ask a question, and it becomes a session. Simple questions are turned away with their answer.
 
-Iffy explains everything out loud, with a voice that's already on your computer, and there is a mute button. You can speak instead of typing, with the microphone button. Chrome sends the sound to Google to turn it into words. Iffy, the agent, follows your pointer. Right-click anything to ask about it, and Iffy flies to each part as it explains. Click a part to see what it is for, change it, ask about it, or take it away and see what breaks.
+You can speak instead of typing, with the microphone button. Chrome sends the sound to Google to turn it into words. Iffy, the agent, follows your pointer. Right-click anything to ask about it, and Iffy flies to each part as it explains. Click a part to see what it is for, change it, ask about it, or take it away and see what breaks.
 
 ## Run it
 Needs Node 22 or newer and a Groq key. The first start installs and builds the page, which needs internet.
@@ -62,3 +62,7 @@ question → Router → plain answer
 `docs/API.md` describes the API. The page is in `web/` (React, Vite, Three.js, GSAP).
 
 **Credits:** the objects are 3D versions of [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft (MIT) and of silhouettes from [Game-icons.net](https://game-icons.net) by Lorc, Delapouite and contributors ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured and made solid). More come from [Circle Flags](https://github.com/HatScripts/circle-flags) by HatScripts (MIT), [Flat Color Icons](https://github.com/icons8/flat-color-icons) by Icons8 (MIT), [Health Icons](https://healthicons.org) (MIT) and [Kameleon](https://www.streamlinehq.com) by Streamline ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), background discs removed and made solid). The voice box is adapted from Glyph Mound Voice Input by Kedhareswer Naidu on 21st.dev. The landing page crowd is adapted from the Reachable hero on 21st.dev, with Open Peeps drawings by Pablo Stanley (CC0). The intro is [Constellation Preloader](https://bydot.co/component/constellation-preloader) by Dot, from 21st.dev. Iffy is ours. Physics-only code from before is in `archive/` on the original computer, not in git.
+
+## Online
+
+The live version is at https://stranger-worlds-five.vercel.app. Vercel forgets everything between requests, so online your browser keeps your questions and sends them along. To put up your own copy, run `vercel deploy --prod` and add `GROQ_API_KEY` in the project's settings.

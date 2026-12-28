@@ -14,7 +14,7 @@ const CAN: [title: string, what: string, says: string, mood: Mood, icon: string]
   ['Answers about any part', 'Right-click something and ask about it.', 'Right-click the wolves and ask why they are starving.', 'talking', 'M5 3l14 8-6 1.6L10 19z'],
   ['Tests your explanation', 'Runs your idea in a second universe beside the first.', 'Think I am wrong? Type your version and watch both run.', 'done', 'M9 4a8 8 0 1 0 0 16A8 8 0 0 0 9 4zM15 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16z'],
   ['Shows what changed', 'Sums up what your change did in one sentence.', 'Raise the rescue and I tell you exactly what it saved.', 'done', 'M6 21V4h12l-3 4 3 4H6'],
-  ['Listens and talks', 'Say your question, and hear the answer.', 'Use the microphone. I will explain everything out loud.', 'idle', 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3'],
+  ['Listens', 'Say your question instead of typing it.', 'Use the microphone. I will write down what you say.', 'idle', 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3'],
 ];
 const angle = (i: number) => ((i + 0.5) / CAN.length) * Math.PI * 2 - Math.PI / 2, HELLO = 'I’m Iffy. Choose something I can do.';
 

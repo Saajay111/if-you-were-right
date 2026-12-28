@@ -1,0 +1,10 @@
+.env*
+data/
+archive/
+docs/
+test/
+public/
+node_modules/
+web/node_modules/
+web/public/things/
+*.mp4
